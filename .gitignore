@@ -1,0 +1,33 @@
+# Secrets and state: never commit
+.env
+*.tfvars
+*.tfstate
+*.tfstate.backup
+.secrets/
+*.pem
+.aws/
+
+# Terraform working files
+.terraform/
+.build/
+infrastructure/environments/dev/backend.tf
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+.ipynb_checkpoints/
+*.zip
+
+# Raw honeypot data: payloads and credentials. Share aggregates, never raw sessions.
+data/
+*.jsonl
+*.jsonl.gz
+*.pcap
+
+# OS / editor
+.DS_Store
+.aider*
+.idea/
+.vscode/

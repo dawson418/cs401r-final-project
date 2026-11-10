@@ -1,0 +1,14 @@
+# Remote state. Copy to backend.tf. scripts/bootstrap-state.sh creates the state
+# bucket and lock table, replaces YOUR_ACCOUNT_ID below, and copies this file to
+# backend.tf for you. The bucket must exist BEFORE terraform init.
+# State holds the generated SSH private key, so the bucket must stay private.
+
+terraform {
+  backend "s3" {
+    bucket         = "swarmwatch-tfstate-YOUR_ACCOUNT_ID"
+    key            = "dev/terraform.tfstate"
+    region         = "us-east-1"
+    encrypt        = true
+    dynamodb_table = "swarmwatch-tfstate-lock"
+  }
+}

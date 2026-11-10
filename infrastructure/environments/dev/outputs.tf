@@ -1,0 +1,43 @@
+output "sensor_public_ips" {
+  description = "Elastic IPs of the Swarm sensor hosts"
+  value       = module.sensor.public_ips
+}
+
+output "sensor_instance_ids" {
+  description = "Instance IDs of the Swarm sensor hosts"
+  value       = module.sensor.instance_ids
+}
+
+output "sensor_private_key_path" {
+  description = "Local path of the generated SSH key for the sensor hosts"
+  value       = module.sensor.private_key_path
+}
+
+output "data_bucket_name" {
+  description = "Name of the S3 data bucket"
+  value       = module.storage.bucket_name
+}
+
+output "greynoise_secret_arn" {
+  description = "ARN of the Secrets Manager secret that holds the GreyNoise API key"
+  value       = module.ingest.secret_arn
+}
+
+output "ingest_function_name" {
+  description = "Name of the GreyNoise ingest Lambda"
+  value       = module.ingest.function_name
+}
+
+output "next_steps" {
+  description = "Manual steps remaining after terraform apply"
+  value       = <<-EOT
+    Infrastructure is up. Remaining steps (details in docs/RUNBOOK.md):
+      1. GreyNoise Visualizer: join Project Swarm, Observe > Sensors > "I have a sensor ready", copy the install command.
+      2. make install-sensor     (paste the command; note the new SSH port it prints)
+      3. GreyNoise Visualizer: assign a device profile to the sensor (Default profile opens no ports).
+      4. make set-key            (store your GreyNoise API key in Secrets Manager)
+      5. make probe              (confirms the Sessions API works and saves a schema sample)
+      6. make enable-ingest      (turns on the 15-minute schedule)
+      7. make verify
+  EOT
+}

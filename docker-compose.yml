@@ -1,0 +1,19 @@
+# One service: the toolbox. The repo is mounted at /workspace and your ~/.aws
+# directory is mounted in, so Terraform and the helper scripts run the same way
+# on every teammate's machine.
+#
+#   make build   |   make shell   |   docker compose run --rm tools <command>
+services:
+  tools:
+    build: ./docker/toolbox
+    image: swarmwatch-tools:latest
+    working_dir: /workspace
+    stdin_open: true
+    tty: true
+    env_file: .env # created from .env.example by `make` if missing
+    environment:
+      - AWS_DEFAULT_REGION=${AWS_DEFAULT_REGION:-us-east-1}
+      - AWS_REGION=${AWS_DEFAULT_REGION:-us-east-1}
+    volumes:
+      - .:/workspace
+      - ${HOME}/.aws:/root/.aws # read-write: the AWS CLI caches assumed-role/SSO tokens here

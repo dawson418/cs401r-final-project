@@ -1,0 +1,66 @@
+# environments/dev: wires the modules together. Each module call passes
+# var.project and var.environment down; nothing in modules/ hardcodes a name.
+
+data "aws_caller_identity" "current" {}
+
+data "aws_availability_zones" "available" {
+  state = "available"
+
+  filter {
+    name   = "opt-in-status"
+    values = ["opt-in-not-required"]
+  }
+}
+
+module "network" {
+  source             = "../../modules/network"
+  project            = var.project
+  environment        = var.environment
+  vpc_cidr           = var.vpc_cidr
+  public_subnet_cidr = var.public_subnet_cidr
+  availability_zone  = data.aws_availability_zones.available.names[0]
+}
+
+module "sensor" {
+  source           = "../../modules/sensor"
+  project          = var.project
+  environment      = var.environment
+  vpc_id           = module.network.vpc_id
+  subnet_id        = module.network.public_subnet_id
+  instance_type    = var.sensor_instance_type
+  sensor_count     = var.sensor_count
+  root_volume_gb   = var.sensor_root_volume_gb
+  private_key_path = "${path.root}/../../../.secrets/sensor.pem"
+
+  # The Elastic IP association needs the internet gateway attached first.
+  depends_on = [module.network]
+}
+
+module "storage" {
+  source        = "../../modules/storage"
+  project       = var.project
+  environment   = var.environment
+  bucket_name   = "${var.project}-${var.environment}-data-${data.aws_caller_identity.current.account_id}"
+  force_destroy = var.force_destroy_data
+}
+
+module "ingest" {
+  source              = "../../modules/ingest"
+  project             = var.project
+  environment         = var.environment
+  bucket_name         = module.storage.bucket_name
+  bucket_arn          = module.storage.bucket_arn
+  source_dir          = "${path.root}/../../../src/ingest"
+  enabled             = var.ingest_enabled
+  schedule_expression = var.ingest_schedule
+  lookback_minutes    = var.ingest_lookback_minutes
+  api_key_header      = var.ingest_api_key_header
+}
+
+module "budget" {
+  source      = "../../modules/budget"
+  project     = var.project
+  environment = var.environment
+  email       = var.budget_email
+  limit_usd   = var.budget_limit_usd
+}

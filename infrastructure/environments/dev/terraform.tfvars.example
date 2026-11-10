@@ -1,0 +1,24 @@
+# Copy to terraform.tfvars (gitignored, never commit). Every value shown is the
+# variable's default, so an empty terraform.tfvars is also valid.
+
+project     = "swarmwatch"
+environment = "dev"
+aws_region  = "us-east-1"
+
+# Sensors. Each extra sensor gets its own Elastic IP (billed hourly).
+sensor_instance_type  = "t3.small"
+sensor_count          = 1
+sensor_root_volume_gb = 16
+
+# Ingest stays off until the key is stored and `make probe` passes.
+# `make enable-ingest` flips this to true for you.
+ingest_enabled          = false
+ingest_schedule         = "rate(15 minutes)"
+ingest_lookback_minutes = 1440
+ingest_api_key_header   = "key"
+
+# Cost guard-rail: set an email to get alerts at 50/80/100% of the limit.
+budget_email     = ""
+budget_limit_usd = 25
+
+force_destroy_data = false

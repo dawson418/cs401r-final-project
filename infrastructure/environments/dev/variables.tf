@@ -1,0 +1,89 @@
+variable "project" {
+  description = "Project name, used as the first element of every resource name"
+  type        = string
+  default     = "swarmwatch"
+}
+
+variable "environment" {
+  description = "Deployment environment (dev, staging, prod)"
+  type        = string
+  default     = "dev"
+}
+
+variable "aws_region" {
+  description = "AWS region for all resources"
+  type        = string
+  default     = "us-east-1"
+}
+
+variable "vpc_cidr" {
+  description = "CIDR block for the sensor VPC"
+  type        = string
+  default     = "10.20.0.0/16"
+}
+
+variable "public_subnet_cidr" {
+  description = "CIDR block for the public subnet that holds the sensor hosts"
+  type        = string
+  default     = "10.20.1.0/24"
+}
+
+variable "sensor_instance_type" {
+  description = "EC2 instance type for sensor hosts (x86; ARM support is unconfirmed)"
+  type        = string
+  default     = "t3.small"
+}
+
+variable "sensor_count" {
+  description = "Number of Swarm sensor hosts (each gets an Elastic IP). Use 2-3 with different device profiles for comparison"
+  type        = number
+  default     = 1
+}
+
+variable "sensor_root_volume_gb" {
+  description = "Root volume size in GB for each sensor host"
+  type        = number
+  default     = 16
+}
+
+variable "ingest_enabled" {
+  description = "Enable the scheduled GreyNoise ingest. Set true (make enable-ingest) after make set-key and make probe succeed"
+  type        = bool
+  default     = false
+}
+
+variable "ingest_schedule" {
+  description = "EventBridge schedule expression for the ingest"
+  type        = string
+  default     = "rate(15 minutes)"
+}
+
+variable "ingest_lookback_minutes" {
+  description = "How far back the first ingest run reaches"
+  type        = number
+  default     = 1440
+}
+
+variable "ingest_api_key_header" {
+  description = "HTTP header carrying the GreyNoise API key. Change if make probe returns 401 with the default"
+  type        = string
+  default     = "key"
+}
+
+variable "budget_email" {
+  description = "Email for monthly budget alerts; empty string disables the budget"
+  type        = string
+  default     = ""
+}
+
+variable "budget_limit_usd" {
+  description = "Monthly budget limit in USD"
+  type        = number
+  default     = 25
+}
+
+variable "force_destroy_data" {
+  description = "Let terraform destroy delete the data bucket even if it holds collected data"
+  type        = bool
+  default     = false
+}
