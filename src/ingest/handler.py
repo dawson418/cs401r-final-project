@@ -3,9 +3,10 @@
 Runs on an EventBridge schedule. Each run:
   1. reads the GreyNoise API key from Secrets Manager,
   2. reads the last-ingested watermark from s3://<bucket>/state/watermark.json,
-  3. pages through GET /v3/sessions for [start, end),
-  4. writes the records as gzipped JSON Lines under raw/greynoise/sessions/dt=/hh=/,
-  5. writes a small run summary under state/runs/ and advances the watermark.
+  3. processes one or more bounded time windows from the watermark toward now,
+  4. pages through GET /v3/sessions for each window,
+  5. writes records as gzipped JSON Lines under raw/greynoise/sessions/dt=/hh=/,
+  6. checkpoints the watermark after every complete window.
 
 Design notes
   * The GreyNoise response schema is not documented, so records are stored
@@ -14,8 +15,11 @@ Design notes
   * Windows overlap on purpose (OVERLAP_MINUTES) so sessions that were still
     open at the previous cut-off are not missed. Downstream code must de-duplicate
     on the session `_id` field.
-  * If MAX_PAGES is hit the run is flagged `capped` and a warning is logged;
-    the watermark still advances, so raise MAX_PAGES or shorten the schedule.
+  * Windows are bounded by WINDOW_MINUTES. A transient failure loses at most
+    the current window; earlier windows in the same invocation are already
+    checkpointed.
+  * If MAX_PAGES is hit the window is rejected and the watermark does not
+    advance. This intentionally prefers a retry over silent data loss.
   * Manual backfill: invoke with {"start_time": "...Z", "end_time": "...Z"}.
     A manual window does not move the watermark.
 
@@ -67,6 +71,8 @@ def load_config(env=None):
         "lookback_minutes": int(env.get("LOOKBACK_MINUTES", "1440")),
         "overlap_minutes": int(env.get("OVERLAP_MINUTES", "10")),
         "lag_minutes": int(env.get("LAG_MINUTES", "2")),
+        "window_minutes": int(env.get("WINDOW_MINUTES", "60")),
+        "max_windows_per_run": int(env.get("MAX_WINDOWS_PER_RUN", "6")),
     }
 
 
@@ -89,13 +95,27 @@ def extract_records(payload):
     return []
 
 
-def compute_window(now, last_end, lookback_minutes, overlap_minutes, lag_minutes):
-    """Return (start, end). `end` trails now by lag so data has time to land."""
-    end = now - timedelta(minutes=lag_minutes)
+def compute_window(
+    now,
+    last_end,
+    lookback_minutes,
+    overlap_minutes,
+    lag_minutes,
+    window_minutes=60,
+):
+    """Return the next bounded (start, end) window.
+
+    The first run begins at the configured lookback. Later runs move forward
+    from the last completed end time, with a deliberate overlap. `end` never
+    passes the ingestion lag cutoff.
+    """
+    cutoff = now - timedelta(minutes=lag_minutes)
     if last_end is None:
-        start = end - timedelta(minutes=lookback_minutes)
+        start = cutoff - timedelta(minutes=lookback_minutes)
+        end = min(start + timedelta(minutes=window_minutes), cutoff)
     else:
         start = last_end - timedelta(minutes=overlap_minutes)
+        end = min(last_end + timedelta(minutes=window_minutes), cutoff)
     if start >= end:
         start = end - timedelta(minutes=1)
     return start, end
@@ -197,26 +217,19 @@ def write_jsonl_gz(s3, bucket, key, records):
 
 
 # ── orchestration ────────────────────────────────────────────────────────────
-def run(event, cfg, s3, secrets, get=http_get_json, now=None):
-    now = now or datetime.now(timezone.utc)
-    api_key = parse_api_key(
-        secrets.get_secret_value(SecretId=cfg["secret_arn"]).get("SecretString")
-    )
-    headers = {cfg["api_key_header"]: api_key, "Accept": "application/json"}
-
-    manual = bool(event.get("start_time") and event.get("end_time"))
-    if manual:
-        start, end = parse_iso(event["start_time"]), parse_iso(event["end_time"])
-    else:
-        state = read_json(s3, cfg["bucket"], STATE_KEY) or {}
-        last_end = parse_iso(state["last_end"]) if state.get("last_end") else None
-        start, end = compute_window(
-            now, last_end, cfg["lookback_minutes"], cfg["overlap_minutes"], cfg["lag_minutes"]
-        )
-
+def process_window(cfg, s3, get, headers, start, end, now, manual=False):
+    """Fetch and persist one complete API window."""
     records, pages, capped = fetch_sessions(get, cfg, headers, start, end)
     if capped:
-        LOG.warning("MAX_PAGES reached (%d pages); data may be truncated", pages)
+        LOG.error(
+            "MAX_PAGES reached (%d pages) for %s to %s; watermark unchanged",
+            pages,
+            iso(start),
+            iso(end),
+        )
+        raise RuntimeError(
+            "GreyNoise window reached MAX_PAGES; shorten WINDOW_MINUTES or raise MAX_PAGES"
+        )
 
     run_id = "%s_%s" % (now.strftime("%Y%m%dT%H%M%SZ"), uuid.uuid4().hex[:8])
     data_key = None
@@ -234,15 +247,61 @@ def run(event, cfg, s3, secrets, get=http_get_json, now=None):
         "end": iso(end),
         "records": len(records),
         "pages": pages,
-        "capped": capped,
+        "capped": False,
         "manual": manual,
         "data_key": data_key,
     }
     write_json(s3, cfg["bucket"], "state/runs/%s.json" % run_id, summary)
-    if not manual:
-        write_json(s3, cfg["bucket"], STATE_KEY, {"last_end": iso(end), "updated": iso(now)})
     LOG.info("ingest summary: %s", json.dumps(summary))
     return summary
+
+
+def run(event, cfg, s3, secrets, get=http_get_json, now=None):
+    now = now or datetime.now(timezone.utc)
+    api_key = parse_api_key(
+        secrets.get_secret_value(SecretId=cfg["secret_arn"]).get("SecretString")
+    )
+    headers = {cfg["api_key_header"]: api_key, "Accept": "application/json"}
+
+    manual = bool(event.get("start_time") and event.get("end_time"))
+    if manual:
+        start, end = parse_iso(event["start_time"]), parse_iso(event["end_time"])
+        return process_window(cfg, s3, get, headers, start, end, now, manual=True)
+
+    state = read_json(s3, cfg["bucket"], STATE_KEY) or {}
+    last_end = parse_iso(state["last_end"]) if state.get("last_end") else None
+    cutoff = now - timedelta(minutes=cfg["lag_minutes"])
+    summaries = []
+
+    for _ in range(cfg["max_windows_per_run"]):
+        if last_end is not None and last_end >= cutoff:
+            break
+        start, end = compute_window(
+            now,
+            last_end,
+            cfg["lookback_minutes"],
+            cfg["overlap_minutes"],
+            cfg["lag_minutes"],
+            cfg["window_minutes"],
+        )
+        summary = process_window(cfg, s3, get, headers, start, end, now)
+        summaries.append(summary)
+        write_json(
+            s3,
+            cfg["bucket"],
+            STATE_KEY,
+            {"last_end": iso(end), "updated": iso(now)},
+        )
+        last_end = end
+
+    return {
+        "windows": len(summaries),
+        "records": sum(item["records"] for item in summaries),
+        "start": summaries[0]["start"] if summaries else None,
+        "end": summaries[-1]["end"] if summaries else iso(last_end) if last_end else None,
+        "caught_up": bool(last_end and last_end >= cutoff),
+        "summaries": summaries,
+    }
 
 
 def lambda_handler(event, context):

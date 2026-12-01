@@ -93,22 +93,28 @@ resource "aws_lambda_function" "ingest" {
   filename         = data.archive_file.lambda.output_path
   source_code_hash = data.archive_file.lambda.output_base64sha256
   timeout          = 300
-  memory_size      = 256
+  memory_size      = 512
+
+  # A single writer keeps watermark updates ordered. EventBridge retries resume
+  # from the last completed bounded window.
+  reserved_concurrent_executions = 1
 
   environment {
     variables = {
-      SECRET_ARN       = aws_secretsmanager_secret.greynoise.arn
-      BUCKET           = var.bucket_name
-      S3_PREFIX        = var.s3_prefix
-      API_BASE         = var.api_base
-      API_KEY_HEADER   = var.api_key_header
-      SCOPE            = var.scope
-      QUERY            = var.query
-      PAGE_SIZE        = tostring(var.page_size)
-      MAX_PAGES        = tostring(var.max_pages)
-      LOOKBACK_MINUTES = tostring(var.lookback_minutes)
-      OVERLAP_MINUTES  = tostring(var.overlap_minutes)
-      LAG_MINUTES      = tostring(var.lag_minutes)
+      SECRET_ARN          = aws_secretsmanager_secret.greynoise.arn
+      BUCKET              = var.bucket_name
+      S3_PREFIX           = var.s3_prefix
+      API_BASE            = var.api_base
+      API_KEY_HEADER      = var.api_key_header
+      SCOPE               = var.scope
+      QUERY               = var.query
+      PAGE_SIZE           = tostring(var.page_size)
+      MAX_PAGES           = tostring(var.max_pages)
+      LOOKBACK_MINUTES    = tostring(var.lookback_minutes)
+      OVERLAP_MINUTES     = tostring(var.overlap_minutes)
+      LAG_MINUTES         = tostring(var.lag_minutes)
+      WINDOW_MINUTES      = tostring(var.window_minutes)
+      MAX_WINDOWS_PER_RUN = tostring(var.max_windows_per_run)
     }
   }
 
@@ -125,6 +131,11 @@ resource "aws_cloudwatch_event_rule" "schedule" {
 resource "aws_cloudwatch_event_target" "ingest" {
   rule = aws_cloudwatch_event_rule.schedule.name
   arn  = aws_lambda_function.ingest.arn
+
+  retry_policy {
+    maximum_event_age_in_seconds = 900
+    maximum_retry_attempts       = 1
+  }
 }
 
 resource "aws_lambda_permission" "events" {

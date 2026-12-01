@@ -12,7 +12,7 @@ TF       = terraform -chdir=$(ENV_DIR)
 
 .DEFAULT_GOAL := help
 .PHONY: help env build shell bootstrap init lock fmt validate plan apply up outputs next-steps \
-        install-sensor ssh-sensor set-key probe enable-ingest verify test secrets-check destroy
+        install-sensor ssh-sensor set-key probe enable-ingest verify catch-up-ingest build-clean-table test secrets-check destroy
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -74,6 +74,12 @@ enable-ingest: env ## Turn on the scheduled GreyNoise -> S3 ingest
 
 verify: env ## End-to-end health check (invokes the ingest once)
 	$(TOOLS) bash scripts/verify.sh
+
+catch-up-ingest: env ## Advance the ingest watermark through bounded API windows
+	$(TOOLS) bash scripts/catch-up-ingest.sh
+
+build-clean-table: env ## Build and verify the deduplicated MCP-only Parquet table
+	$(TOOLS) bash scripts/build-clean-table.sh
 
 test: env ## Unit tests
 	$(TOOLS) python3 -m pytest -q

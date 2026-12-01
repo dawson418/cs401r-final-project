@@ -35,6 +35,8 @@ make set-key        # paste your GreyNoise API key (hidden); stored in Secrets M
 make probe          # confirms GET /v3/sessions works and saves a schema sample
 make enable-ingest  # sets ingest_enabled = true and applies
 make verify         # health check; invokes the Lambda once and counts collected data
+make catch-up-ingest # repeatedly advances a historical/lapsed watermark to current
+make build-clean-table # rebuilds and verifies the MCP-only Athena table
 ```
 
 `make probe` is the day-one check for the biggest unknown: whether a Swarm account can read its sessions through the API.
@@ -49,14 +51,38 @@ make verify         # health check; invokes the Lambda once and counts collected
 - Per-run counts: `s3://<bucket>/state/runs/<run>.json` (fields: `records`, `pages`, `capped`)
 - One real record: `s3://<bucket>/state/schema_sample.json` (the GreyNoise response schema is undocumented, so inspect this first)
 - Windows overlap by 10 minutes, so de-duplicate on the session `_id` downstream.
-- A run with `"capped": true` hit `max_pages`; shorten the schedule or raise `max_pages`.
+- Scheduled runs use bounded one-hour API windows and checkpoint each completed window. A page-capped window fails without advancing its watermark, preventing silent data loss.
 - Manual backfill: invoke the Lambda with `{"start_time": "2026-11-09T00:00:00Z", "end_time": "2026-11-10T00:00:00Z"}`. It does not move the watermark.
 
-## 5. Adding sensors
+## 5. Build and query the clean MCP table
+
+```bash
+make build-clean-table
+```
+
+The Glue job reads all raw session objects, retains only the confirmed **Boring Catfish** sensor and **MCP Server (Vulnerable)** profile, removes duplicate GreyNoise `_id` values, normalizes dotted top-level names, and writes Snappy Parquet partitioned by `event_date`. The command then runs the crawler and verifies that `count(*) = count(DISTINCT session_id)` and that only one sensor remains.
+
+- Catalog table: `swarmwatch_dev.mcp_sessions`
+- Curated data: `s3://<bucket>/curated/greynoise/mcp_sessions/`
+- Last build metadata: `s3://<bucket>/state/curation/latest.json`
+- Curated fields: all source fields plus normalized `session_id`, `sensor_id`, `sensor_name`, `profile_id`, `profile_name`, `event_time`, source/destination scalars, and `curated_at`
+
+Example Athena query:
+
+```sql
+SELECT event_date, count(*) AS sessions
+FROM swarmwatch_dev.mcp_sessions
+GROUP BY event_date
+ORDER BY event_date;
+```
+
+This is currently an on-demand full rebuild. Run it after a material raw-data catch-up; scheduling or incremental partition updates is the next productionization step.
+
+## 6. Adding sensors
 
 Set `sensor_count = 2` (or 3) in `terraform.tfvars`, `make apply`, then `make install-sensor N=2`. Use different device profiles per sensor to compare what each attracts.
 
-## 6. Troubleshooting
+## 7. Troubleshooting
 
 | Symptom | Likely cause / fix |
 |---|---|
@@ -65,9 +91,10 @@ Set `sensor_count = 2` (or 3) in `terraform.tfvars`, `make apply`, then `make in
 | Sensor shows the wrong IP in the Visualizer | Re-run the installer with its `-i` / `-p` options (see the GreyNoise Sensor Installation Guide). |
 | Sensor offline | UDP 45000 outbound must be open (the security group allows all egress). Check the instance is running: `make verify`. |
 | Lambda error `GreyNoise secret is empty` | Run `make set-key`. |
+| Glue job loses a shuffle executor | Keep the configured G.2X workers and 200 shuffle partitions; the job uses hash deduplication and date compaction to avoid the earlier memory pressure and small-file explosion. |
 | `make validate` complains about formatting | `make fmt`. |
 
-## 7. Teardown
+## 8. Teardown
 
 ```bash
 make destroy
@@ -75,6 +102,6 @@ make destroy
 
 The data bucket is kept unless `force_destroy_data = true`. Release leftover Elastic IPs and delete the state bucket/table by hand when the course is over. Unattached Elastic IPs still bill.
 
-## 8. Before you submit to GitHub
+## 9. Before you submit to GitHub
 
 `make secrets-check`. Never commit raw session data (payloads and credentials from attackers); commit aggregates or sanitized samples only.

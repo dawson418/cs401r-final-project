@@ -28,6 +28,21 @@ output "ingest_function_name" {
   value       = module.ingest.function_name
 }
 
+output "curation_job_name" {
+  description = "Glue job that builds the clean, deduplicated MCP session table"
+  value       = module.curation.job_name
+}
+
+output "curation_database_name" {
+  description = "Glue Data Catalog database for curated MCP data"
+  value       = module.curation.database_name
+}
+
+output "curation_table_name" {
+  description = "Glue Data Catalog table with one row per MCP session ID"
+  value       = module.curation.table_name
+}
+
 output "next_steps" {
   description = "Manual steps remaining after terraform apply"
   value       = <<-EOT

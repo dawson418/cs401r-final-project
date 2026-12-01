@@ -28,6 +28,6 @@ Everything runs in a Docker toolbox via make: `make up` (build, bootstrap state,
 
 ## Conventions (from the class repo)
 - No hardcoded names in Terraform modules: use `var.project` / `var.environment`. Every variable has a `description`. `make validate` must pass.
-- AWS region us-east-1. The account is new, so SageMaker/Bedrock quotas have been tight; check quotas before designing around a service.
+- AWS region us-east-2 (Ohio). The account is an AWS "project" locked to this single Region by AWS guardrails (service control policies); anything in another Region is denied. The account is new, so SageMaker/Bedrock quotas have been tight; check quotas before designing around a service.
 - Never commit raw captured payloads, credentials, or attacker data; no secrets in code (Secrets Manager). Keep S3 private. Run `make secrets-check` before pushing.
 - Prefer small, verifiable steps and explain tradeoffs. Be honest about what is unverified.

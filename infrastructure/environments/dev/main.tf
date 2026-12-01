@@ -54,7 +54,21 @@ module "ingest" {
   enabled             = var.ingest_enabled
   schedule_expression = var.ingest_schedule
   lookback_minutes    = var.ingest_lookback_minutes
+  window_minutes      = var.ingest_window_minutes
+  max_windows_per_run = var.ingest_max_windows_per_run
   api_key_header      = var.ingest_api_key_header
+  query               = "sensor.id:${var.mcp_sensor_id}"
+}
+
+module "curation" {
+  source         = "../../modules/curation"
+  project        = var.project
+  environment    = var.environment
+  bucket_name    = module.storage.bucket_name
+  bucket_arn     = module.storage.bucket_arn
+  script_path    = "${path.root}/../../../src/curation/build_mcp_sessions.py"
+  mcp_sensor_id  = var.mcp_sensor_id
+  mcp_profile_id = var.mcp_profile_id
 }
 
 module "budget" {

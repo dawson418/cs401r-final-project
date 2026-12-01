@@ -13,7 +13,7 @@ variable "environment" {
 variable "aws_region" {
   description = "AWS region for all resources"
   type        = string
-  default     = "us-east-1"
+  default     = "us-east-2"
 }
 
 variable "vpc_cidr" {
@@ -62,6 +62,30 @@ variable "ingest_lookback_minutes" {
   description = "How far back the first ingest run reaches"
   type        = number
   default     = 1440
+}
+
+variable "ingest_window_minutes" {
+  description = "Maximum GreyNoise API time window processed at once"
+  type        = number
+  default     = 60
+}
+
+variable "ingest_max_windows_per_run" {
+  description = "Maximum bounded windows processed by one scheduled Lambda invocation"
+  type        = number
+  default     = 6
+}
+
+variable "mcp_sensor_id" {
+  description = "GreyNoise sensor ID for the MCP Server (Vulnerable) profile"
+  type        = string
+  default     = "a7972678-652b-4df9-a106-6e4b7af5aae9"
+}
+
+variable "mcp_profile_id" {
+  description = "GreyNoise profile ID for MCP Server (Vulnerable)"
+  type        = string
+  default     = "f31945df-e7fa-450e-821d-303a9359e4c2"
 }
 
 variable "ingest_api_key_header" {

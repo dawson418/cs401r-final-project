@@ -95,6 +95,18 @@ variable "lag_minutes" {
   default     = 2
 }
 
+variable "window_minutes" {
+  description = "Maximum time span in minutes for one GreyNoise API window"
+  type        = number
+  default     = 60
+}
+
+variable "max_windows_per_run" {
+  description = "Maximum number of bounded windows processed per Lambda invocation"
+  type        = number
+  default     = 6
+}
+
 variable "log_retention_days" {
   description = "CloudWatch log retention for the Lambda"
   type        = number

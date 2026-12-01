@@ -12,8 +12,8 @@ services:
     tty: true
     env_file: .env # created from .env.example by `make` if missing
     environment:
-      - AWS_DEFAULT_REGION=${AWS_DEFAULT_REGION:-us-east-1}
-      - AWS_REGION=${AWS_DEFAULT_REGION:-us-east-1}
+      - AWS_DEFAULT_REGION=${AWS_DEFAULT_REGION:-us-east-2}
+      - AWS_REGION=${AWS_DEFAULT_REGION:-us-east-2}
     volumes:
       - .:/workspace
       - ${HOME}/.aws:/root/.aws # read-write: the AWS CLI caches assumed-role/SSO tokens here

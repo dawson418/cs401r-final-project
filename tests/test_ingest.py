@@ -13,7 +13,13 @@ NOW = datetime(2026, 11, 10, 12, 0, 0, tzinfo=timezone.utc)
 
 def make_cfg(**overrides):
     cfg = handler.load_config(
-        {"SECRET_ARN": "arn:secret", "BUCKET": "bkt", "PAGE_SIZE": "2", "MAX_PAGES": "3"}
+        {
+            "SECRET_ARN": "arn:secret",
+            "BUCKET": "bkt",
+            "PAGE_SIZE": "2",
+            "MAX_PAGES": "3",
+            "MAX_WINDOWS_PER_RUN": "1",
+        }
     )
     cfg.update(overrides)
     return cfg
@@ -113,13 +119,14 @@ def test_run_writes_data_state_and_schema_sample():
     get = paged_get([{"sessions": [{"_id": "a"}, {"_id": "b"}]}, {"sessions": [{"_id": "c"}]}])
     summary = handler.run({}, make_cfg(), s3, secrets, get=get, now=NOW)
 
-    assert summary["records"] == 3 and summary["capped"] is False
+    assert summary["records"] == 3 and summary["windows"] == 1
     assert get.calls[0][1]["key"] == "k"  # configured header carries the key
-    rows = gzip.decompress(s3.objects[summary["data_key"]]).decode().strip().splitlines()
+    window = summary["summaries"][0]
+    rows = gzip.decompress(s3.objects[window["data_key"]]).decode().strip().splitlines()
     assert [json.loads(r)["_id"] for r in rows] == ["a", "b", "c"]
     assert json.loads(s3.objects[handler.STATE_KEY])["last_end"] == summary["end"]
     assert json.loads(s3.objects[handler.SCHEMA_SAMPLE_KEY]) == {"_id": "a"}
-    assert summary["data_key"].startswith("raw/greynoise/sessions/dt=2026-11-10/hh=11/")
+    assert window["data_key"].startswith("raw/greynoise/sessions/dt=2026-11-09/hh=12/")
 
 
 def test_run_second_pass_uses_watermark_and_empty_run_writes_no_data():
@@ -127,9 +134,44 @@ def test_run_second_pass_uses_watermark_and_empty_run_writes_no_data():
     handler.run({}, make_cfg(), s3, secrets, get=paged_get([{"sessions": []}]), now=NOW)
     later = NOW + timedelta(minutes=15)
     summary = handler.run({}, make_cfg(), s3, secrets, get=paged_get([{"sessions": []}]), now=later)
-    assert summary["data_key"] is None and summary["records"] == 0
-    expected_start = (NOW - timedelta(minutes=2)) - timedelta(minutes=10)
+    assert summary["summaries"][0]["data_key"] is None and summary["records"] == 0
+    first_end = NOW - timedelta(minutes=2) - timedelta(minutes=1440) + timedelta(minutes=60)
+    expected_start = first_end - timedelta(minutes=10)
     assert summary["start"] == handler.iso(expected_start)
+
+
+def test_scheduled_run_checkpoints_multiple_bounded_windows():
+    s3, secrets = FakeS3(), FakeSecrets("k")
+    cfg = make_cfg(
+        lookback_minutes=60,
+        window_minutes=15,
+        max_windows_per_run=3,
+    )
+    summary = handler.run({}, cfg, s3, secrets, get=paged_get([{"sessions": []}] * 3), now=NOW)
+
+    assert summary["windows"] == 3
+    assert summary["caught_up"] is False
+    assert summary["start"] == "2026-11-10T10:58:00Z"
+    assert summary["end"] == "2026-11-10T11:43:00Z"
+    assert json.loads(s3.objects[handler.STATE_KEY])["last_end"] == summary["end"]
+
+
+def test_capped_window_does_not_advance_watermark():
+    s3, secrets = FakeS3(), FakeSecrets("k")
+    cfg = make_cfg(max_pages=1)
+
+    with pytest.raises(RuntimeError, match="MAX_PAGES"):
+        handler.run(
+            {},
+            cfg,
+            s3,
+            secrets,
+            get=paged_get([{"sessions": [{"_id": "a"}, {"_id": "b"}]}]),
+            now=NOW,
+        )
+
+    assert handler.STATE_KEY not in s3.objects
+    assert not any(key.startswith("raw/") for key in s3.objects)
 
 
 def test_manual_window_does_not_move_watermark():

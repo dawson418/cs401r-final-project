@@ -9,7 +9,7 @@
 
 set -euo pipefail
 
-AWS_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
+AWS_REGION="${AWS_DEFAULT_REGION:-us-east-2}"
 AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
 STATE_BUCKET="swarmwatch-tfstate-${AWS_ACCOUNT_ID}"
 LOCK_TABLE="swarmwatch-tfstate-lock"
