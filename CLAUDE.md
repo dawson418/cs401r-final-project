@@ -1,33 +1,120 @@
-# CS 401-R Final Project: SwarmWatch (GreyNoise Swarm honeypot on AWS)
+# CS 401-R Final Project: SwarmWatch
 
-BYU CS 401-R (F26) final group project. Owner: Dawson (Jack) Martin. Group members and roles: [fill in].
-Idea: deploy GreyNoise Project Swarm sensors on AWS EC2, ingest the captured session data via the GreyNoise API into an AWS ML pipeline, and do anomaly detection and traffic/attacker profiling.
+BYU CS 401-R (F26) group project. Dawson (Jack) Martin owns the data-pipeline work. Other group members and role boundaries are not documented here; do not invent them.
 
-## Read these first
-- `docs/01_requirements.md`: assignment requirements, milestones, grading, deliverables (from the course slides)
-- `docs/02_architecture_and_ml_plan.md`: how Swarm works, AWS architecture mapped to the requirements, ML plan, risks
-- `docs/03_proposal_draft.md`: topic proposal draft (due Nov 12, 2026)
-- `docs/RUNBOOK.md`: how to stand everything up and operate it
-- `README.md`: repo layout and quick start
+## Source-of-truth rules
 
-## Repo layout and commands
-Everything runs in a Docker toolbox via make: `make up` (build, bootstrap state, init, apply), `make help` lists the rest. Terraform lives in `infrastructure/{environments/dev,modules/*}`; the ingest Lambda is `src/ingest/handler.py`; helper scripts are in `scripts/`; tests are in `tests/` (`make test`).
+The user-confirmed project vision is authoritative:
 
-## Key facts to keep straight
-- A Swarm sensor only *forwards* traffic over WireGuard to GreyNoise's cloud; honeypot services run there. Data comes back through the GreyNoise API (`/v3/sessions`), not from files on the EC2 host.
-- Sensor host must be dedicated, with a static public IP, kernel >= 5.6, Ubuntu 22.04/24.04 or Debian 13. Installation moves SSH to a non-standard port and a new sensor collects nothing until a device profile is assigned.
-- The GreyNoise install command embeds the user's API key: never commit it, put it in Terraform, or paste it into chat.
-- The API auth header for v3 is unconfirmed (`key` is documented for v2). `make probe` tests it.
-- Everything marked **[VERIFY]** in the docs is unconfirmed. Do not present it as fact.
-- The Terraform has not been applied to a real account yet; treat first-run errors as expected.
+- Develop a machine-learning approach to detect, analyze, and categorize malicious activity targeting Model Context Protocol (MCP) servers.
+- Collect real-world attack activity with honeypots.
+- Explore both supervised and unsupervised techniques to identify and classify attacks.
+- Look for previously unknown patterns that traditional detection may miss.
+- Use the results to improve understanding of emerging MCP security threats and threat detection.
 
-## Course constraints that drive decisions
-- Must include: end-to-end pipeline (ingest to monitoring), Model Registry, Feature Store (or vector store), Model Monitoring, API Gateway, a scaling write-up, and at least one service/approach beyond class.
-- Deliverables due Dec 17, 2026 11:59 pm in the group GitHub: architecture + scaling, price estimates, well-documented code, demo script, presentation, 3-5 min video, 1/2-page abstract.
-- Key dates: proposal Nov 12, charter Nov 19, model pipeline Nov 24, code complete Dec 10, presentation Dec 16.
+Treat everything beyond that vision according to the categories below. Proposal-era documents contain useful options, not approved facts. If an unresolved choice would materially affect implementation, ask the user instead of selecting an option silently.
 
-## Conventions (from the class repo)
-- No hardcoded names in Terraform modules: use `var.project` / `var.environment`. Every variable has a `description`. `make validate` must pass.
-- AWS region us-east-2 (Ohio). The account is an AWS "project" locked to this single Region by AWS guardrails (service control policies); anything in another Region is denied. The account is new, so SageMaker/Bedrock quotas have been tight; check quotas before designing around a service.
-- Never commit raw captured payloads, credentials, or attacker data; no secrets in code (Secrets Manager). Keep S3 private. Run `make secrets-check` before pushing.
-- Prefer small, verifiable steps and explain tradeoffs. Be honest about what is unverified.
+## Documents and their authority
+
+- `docs/01_requirements.md`: course requirements extracted from `Final_Project_F26.pptx`; these are assignment constraints, not proof that a component is implemented.
+- `docs/02_architecture_and_ml_plan.md`: early architecture and ML brainstorming. It contains stale **[VERIFY]** markers and proposed services. Do not describe its proposals as built or selected.
+- `docs/03_proposal_draft.md`: proposal-era narrative, not current implementation status.
+- `docs/RUNBOOK.md`: current operating instructions for deployed ingestion and curation.
+- `README.md`: current repository overview and high-level status.
+
+The user is managing course deadlines. Do not use milestone dates from the deck to prioritize work unless the user asks.
+
+## Confirmed deployment state
+
+The following was confirmed from the code and live AWS/GreyNoise checks on December 5, 2026:
+
+- AWS account resources are deployed in `us-east-2` (Ohio). The account is restricted to that Region by AWS guardrails.
+- Two `t3.small` EC2 sensor hosts are running, each with an Elastic IP. Both are assigned GreyNoise's **MCP Server (Vulnerable)** profile.
+- The EC2 hosts are GreyNoise Swarm forwarders. The interactive honeypot services run in GreyNoise's cloud; session data is retrieved through `GET /v3/sessions`, not from EC2 log files.
+- Workspace-scope Sessions API access works with the stored API key and the `key` HTTP header. This is no longer an unverified assumption.
+- The two GreyNoise sensor UUIDs are an explicit allowlist. Sensor UUID is the authoritative provenance field; do not infer sensor identity from destination IP or port.
+- The scheduled EventBridge-to-Lambda ingestion pipeline is enabled every 15 minutes.
+- Lambda uses bounded one-hour API windows, a two-minute ingestion lag, a ten-minute overlap, pagination, retry handling, serialized execution, and an S3 watermark checkpoint after each completed window. A page-capped or failed window does not advance the watermark.
+- Raw GreyNoise sessions are stored losslessly as gzipped JSON Lines under `raw/greynoise/sessions/` in the private encrypted S3 data bucket. Raw payload retention is allowed for this class research, but raw data must never be committed to Git or made public.
+- The API key is stored in AWS Secrets Manager and must never appear in code, Terraform variables, chat, logs, or Git.
+- The Glue curation job is deployed. It performs an on-demand full rebuild, requires both an allowlisted sensor UUID and the MCP profile UUID, globally deduplicates on GreyNoise session `_id`, normalizes query-hostile top-level names, and writes compact Snappy Parquet partitioned by `event_date`.
+- Historical F5-profile records from sensor 1 remain in the raw layer for auditability but are excluded from the MCP curated table by the profile filter.
+- The Glue crawler registers `swarmwatch_dev.mcp_sessions` for Athena. Curated rows retain `sensor_id`, `sensor_name`, `profile_id`, and `profile_name` in addition to the source record fields and normalized timestamps/network fields.
+- The clean-table command fails unless total rows equal distinct `session_id` values, exactly two sensors remain, and exactly one profile remains.
+- Latest verification snapshot: 1,854,451 curated rows, 1,854,451 distinct session IDs, two sensors, and one MCP profile. This number will grow and is not a fixed invariant.
+- Terraform reported no drift, the Lambda error metric was zero during the verification window, and the ingestion unit suite had 11 passing tests.
+- A reusable AWS Budget module exists, but no Budget resource is deployed while `budget_email` is empty.
+
+## Built now
+
+- Terraform remote state and provider lock file
+- VPC, public subnet, routing, sensor security group, two EC2 sensor hosts, two Elastic IPs, and SSH key handling
+- Private encrypted/versioned S3 data lake with lifecycle rules
+- Secrets Manager secret for the GreyNoise API key
+- EventBridge schedule and GreyNoise-to-S3 Lambda ingestion
+- Safe catch-up/backfill tooling and per-run/watermark state
+- MCP-only Glue ETL job, crawler, Glue Data Catalog database/table, and Athena validation
+- Optional Budget module and operational Make/script helpers
+- Architecture diagram, README, and runbook for the implemented data path
+
+## Course requirements still to satisfy
+
+The course deck requires an end-to-end system through model monitoring. The final system must include a processing/training/evaluation/deployment pipeline or equivalent, a Model Registry, a Feature Store or vector store, Model Monitoring, API Gateway, at least one capability beyond the class labs, an application/UI demonstration, and a scaling write-up. It also calls for pricing, documented code, a demo script, presentation, short video, and abstract. These are requirements, not current implementation claims; see `docs/01_requirements.md` for the extracted details.
+
+## Not built yet
+
+Do not claim any of these are implemented:
+
+- Exploratory data analysis or a finalized feature schema
+- ML-ready feature table or SageMaker Feature Store/vector store
+- Supervised classifier, anomaly detector, clustering model, embeddings, or model comparison
+- Final attack taxonomy, training labels, or ground-truth dataset
+- SageMaker training/evaluation Pipeline
+- Model Registry integration or approval workflow
+- Deployed inference endpoint or scoring Lambda
+- API Gateway scoring/profile endpoints
+- SageMaker Model Monitor or production data/model-drift alarms
+- Dashboard/UI, analyst workflow, demo application, or demo script
+- Scheduled or incremental curation; the current Glue clean-table build is an on-demand full rebuild
+- Final scaling analysis, pricing estimate, presentation, video, or abstract
+
+## Open decisions — ask before assuming
+
+- Exact ML unit of analysis: individual session, source-IP time window, campaign, or a combination
+- What counts as an attack “type” and the target taxonomy
+- Whether available GreyNoise fields provide usable supervised labels, and how weak labels should be interpreted
+- Which supervised and unsupervised algorithms to implement and how to compare them
+- Evaluation metrics, temporal split design, baselines, and manual-review protocol
+- Feature choices, especially how to handle raw payload text, credentials, high-cardinality fingerprints, and attacker identifiers
+- Whether sensor identity should be excluded from model inputs to prevent the model from learning deployment-specific shortcuts
+- Retraining/curation schedule and whether to replace the full rebuild with incremental processing
+- Serving architecture, UI framework, and which “beyond class” capability the team will present
+- Team ownership outside Dawson's data-pipeline role
+
+Candidate approaches in `docs/02_architecture_and_ml_plan.md`—Isolation Forest, Random Cut Forest, embeddings, HDBSCAN/UMAP, Bedrock summaries, Feature Store, API Gateway, and dashboard options—remain candidates until the user/team chooses them.
+
+## Repository layout and commands
+
+- Terraform: `infrastructure/environments/dev` and `infrastructure/modules/*`
+- Ingestion Lambda: `src/ingest/handler.py`
+- Glue curation: `src/curation/build_mcp_sessions.py`
+- Tests: `tests/`
+- Operational scripts: `scripts/`
+- `make help`: list commands
+- `make test`: ingestion unit tests
+- `make catch-up-ingest`: advance a lagging watermark through bounded windows
+- `make build-clean-table`: rebuild, crawl, and validate the two-sensor MCP table
+- `make verify`: infrastructure/ingestion health check
+- `make secrets-check`: scan history and tracked files before every push
+
+Everything normally runs through the Docker toolbox, although local verification may use the class repository's existing Python environment when Docker is unnecessary.
+
+## Engineering and security conventions
+
+- Preserve raw data and make transformations reproducible; deduplicate only in the curated layer.
+- Keep the two explicit gates: allowed sensor UUIDs and the MCP profile UUID. A sensor profile name alone is insufficient provenance.
+- Never commit `.env`, `terraform.tfvars`, `.secrets/`, Terraform state/plan files, private keys, API keys, raw sessions, payloads, attacker credentials, or unsanitized samples.
+- Keep S3 private with Block Public Access and encryption.
+- Terraform modules use `var.project` / `var.environment`; variables require descriptions; `terraform fmt` and validation must pass.
+- Avoid destructive EC2/EIP changes without explicit approval. The sensor resources currently use `count`; reducing `sensor_count` from two to one would destroy index 1 (the Boring Catfish MCP host) rather than necessarily removing the intended sensor.
+- Prefer small, verifiable changes. State clearly whether a claim is user-confirmed, observed live, implemented in code, proposed, or still unknown.
