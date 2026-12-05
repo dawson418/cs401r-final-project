@@ -2,7 +2,7 @@
 
 The raw ingest deliberately overlaps windows so late-arriving sessions are not
 missed. GreyNoise can also return the same session more than once in a single
-response. This job filters to the MCP sensor, keeps one complete record for
+response. This job filters to the allowed MCP sensors, keeps one complete record for
 each `_id`, and writes partitioned Parquet for Glue/Athena.
 """
 
@@ -26,7 +26,7 @@ ARGS = getResolvedOptions(
         "OUTPUT_PATH",
         "DATABASE_NAME",
         "TABLE_NAME",
-        "MCP_SENSOR_ID",
+        "MCP_SENSOR_IDS",
         "MCP_PROFILE_ID",
     ],
 )
@@ -70,8 +70,16 @@ spark.conf.set("spark.sql.shuffle.partitions", "200")
 
 raw = spark.read.option("mode", "PERMISSIVE").json(ARGS["INPUT_PATH"])
 
+mcp_sensor_ids = json.loads(ARGS["MCP_SENSOR_IDS"])
+if not isinstance(mcp_sensor_ids, list) or not mcp_sensor_ids:
+    raise ValueError("MCP_SENSOR_IDS must be a non-empty JSON array")
+
+sensor_condition = F.array_contains(quoted("sensor.id"), mcp_sensor_ids[0])
+for sensor_id in mcp_sensor_ids[1:]:
+    sensor_condition = sensor_condition | F.array_contains(quoted("sensor.id"), sensor_id)
+
 mcp_condition = (
-    F.array_contains(quoted("sensor.id"), ARGS["MCP_SENSOR_ID"])
+    sensor_condition
     & F.array_contains(quoted("profile.id"), ARGS["MCP_PROFILE_ID"])
     & quoted("_id").isNotNull()
 )
@@ -136,7 +144,7 @@ metrics = {
     "output_path": output_path,
     "database": database,
     "table": table,
-    "mcp_sensor_id": ARGS["MCP_SENSOR_ID"],
+    "mcp_sensor_ids": mcp_sensor_ids,
     "mcp_profile_id": ARGS["MCP_PROFILE_ID"],
     "deduplication_key": "session_id",
     "validation": "Run the Athena uniqueness query after the Glue crawler completes.",

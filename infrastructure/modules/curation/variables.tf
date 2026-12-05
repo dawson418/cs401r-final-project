@@ -23,9 +23,9 @@ variable "script_path" {
   type        = string
 }
 
-variable "mcp_sensor_id" {
-  description = "GreyNoise sensor ID retained in the clean table"
-  type        = string
+variable "mcp_sensor_ids" {
+  description = "GreyNoise sensor IDs retained in the clean table"
+  type        = list(string)
 }
 
 variable "mcp_profile_id" {

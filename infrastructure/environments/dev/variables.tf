@@ -76,10 +76,18 @@ variable "ingest_max_windows_per_run" {
   default     = 6
 }
 
-variable "mcp_sensor_id" {
-  description = "GreyNoise sensor ID for the MCP Server (Vulnerable) profile"
-  type        = string
-  default     = "a7972678-652b-4df9-a106-6e4b7af5aae9"
+variable "mcp_sensor_ids" {
+  description = "GreyNoise sensor IDs allowed into the MCP ingestion and curation pipeline"
+  type        = list(string)
+  default = [
+    "a7972678-652b-4df9-a106-6e4b7af5aae9",
+    "5ea426e5-a90a-4700-a0b7-1a57af021f06",
+  ]
+
+  validation {
+    condition     = length(var.mcp_sensor_ids) > 0 && length(distinct(var.mcp_sensor_ids)) == length(var.mcp_sensor_ids)
+    error_message = "mcp_sensor_ids must contain at least one unique GreyNoise sensor ID."
+  }
 }
 
 variable "mcp_profile_id" {

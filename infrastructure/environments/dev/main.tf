@@ -3,6 +3,10 @@
 
 data "aws_caller_identity" "current" {}
 
+locals {
+  mcp_sensor_query = join(" OR ", [for sensor_id in var.mcp_sensor_ids : "sensor.id:${sensor_id}"])
+}
+
 data "aws_availability_zones" "available" {
   state = "available"
 
@@ -57,7 +61,7 @@ module "ingest" {
   window_minutes      = var.ingest_window_minutes
   max_windows_per_run = var.ingest_max_windows_per_run
   api_key_header      = var.ingest_api_key_header
-  query               = "sensor.id:${var.mcp_sensor_id}"
+  query               = local.mcp_sensor_query
 }
 
 module "curation" {
@@ -67,7 +71,7 @@ module "curation" {
   bucket_name    = module.storage.bucket_name
   bucket_arn     = module.storage.bucket_arn
   script_path    = "${path.root}/../../../src/curation/build_mcp_sessions.py"
-  mcp_sensor_id  = var.mcp_sensor_id
+  mcp_sensor_ids = var.mcp_sensor_ids
   mcp_profile_id = var.mcp_profile_id
 }
 

@@ -11,6 +11,7 @@ JOB_NAME="swarmwatch-dev-build-mcp-sessions"
 DATABASE="swarmwatch_dev"
 TABLE="mcp_sessions"
 CRAWLER_NAME="swarmwatch-dev-mcp-sessions"
+EXPECTED_SENSORS="${EXPECTED_SENSORS:-2}"
 
 RUN_ID=$(aws glue start-job-run \
   --region "${REGION}" \
@@ -110,11 +111,11 @@ read -r ROWS UNIQUE_SESSIONS SENSORS PROFILES <<< "$(aws athena get-query-result
   --query 'ResultSet.Rows[1].Data[].VarCharValue' \
   --output text)"
 
-if [ "${ROWS}" != "${UNIQUE_SESSIONS}" ] || [ "${SENSORS}" != "1" ] || [ "${PROFILES}" != "1" ]; then
+if [ "${ROWS}" != "${UNIQUE_SESSIONS}" ] || [ "${SENSORS}" != "${EXPECTED_SENSORS}" ] || [ "${PROFILES}" != "1" ]; then
   echo "Clean-table validation failed: rows=${ROWS}, unique_sessions=${UNIQUE_SESSIONS}, sensors=${SENSORS}, profiles=${PROFILES}" >&2
   exit 1
 fi
 
-echo "Clean-table validation passed: ${ROWS} unique MCP sessions from one sensor and one profile."
+echo "Clean-table validation passed: ${ROWS} unique MCP sessions from ${SENSORS} sensors and one profile."
 
 aws s3 cp "s3://${BUCKET}/state/curation/latest.json" -

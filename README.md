@@ -2,7 +2,7 @@
 
 Anomaly detection and attacker profiling on a **GreyNoise Project Swarm** honeypot sensor, built end to end on AWS for BYU CS 401-R (F26).
 
-A Swarm sensor is a lightweight forwarder on an EC2 host. It tunnels traffic to GreyNoise's cloud, where the honeypot services run. This repo builds the sensor host, continuously pulls the MCP sensor's sessions through the GreyNoise API, lands the lossless raw records in S3, and builds a deduplicated Parquet table for exploration and ML.
+A Swarm sensor is a lightweight forwarder on an EC2 host. It tunnels traffic to GreyNoise's cloud, where the honeypot services run. This repo builds two sensor hosts, continuously pulls their MCP sessions through the GreyNoise API, lands the lossless raw records in S3, and builds a deduplicated Parquet table for exploration and ML.
 
 ```
 EC2 Swarm sensor ──WireGuard──▶ GreyNoise cloud (honeypot profiles)
@@ -70,4 +70,4 @@ docs/                   requirements, architecture + ML plan, proposal, runbook
 
 ## Status
 
-Deployed in the development AWS account: the EventBridge/Lambda ingest runs every 15 minutes with bounded, checkpointed API windows and an MCP-sensor server-side filter. `make catch-up-ingest` advances a lagging watermark safely. `make build-clean-table` performs a full Glue rebuild, filters to the confirmed MCP sensor and profile, deduplicates on GreyNoise session `_id`, writes compact date-partitioned Parquet, refreshes the crawler, and verifies uniqueness with Athena. The next phase is feature discovery and an incremental or scheduled curation strategy before adding the SageMaker training pipeline.
+Deployed in the development AWS account: the EventBridge/Lambda ingest runs every 15 minutes with bounded, checkpointed API windows and a two-sensor server-side allowlist. `make catch-up-ingest` advances a lagging watermark safely. `make build-clean-table` performs a full Glue rebuild, filters to the allowed sensors and confirmed MCP profile, deduplicates on GreyNoise session `_id`, writes compact date-partitioned Parquet, refreshes the crawler, and verifies uniqueness with Athena. The next phase is feature discovery and an incremental or scheduled curation strategy before adding the SageMaker training pipeline.

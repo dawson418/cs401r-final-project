@@ -19,9 +19,11 @@ ingest_window_minutes   = 60
 ingest_max_windows_per_run = 6
 ingest_api_key_header   = "key"
 
-# Only collect the MCP Server (Vulnerable) sensor. The other deployed sensor
-# currently uses an F5 BIG-IP profile and is intentionally excluded.
-mcp_sensor_id = "a7972678-652b-4df9-a106-6e4b7af5aae9"
+# Only collect the two sensors assigned the MCP Server (Vulnerable) profile.
+mcp_sensor_ids = [
+  "a7972678-652b-4df9-a106-6e4b7af5aae9", # Boring Catfish
+  "5ea426e5-a90a-4700-a0b7-1a57af021f06", # Priceless Red Panda
+]
 mcp_profile_id = "f31945df-e7fa-450e-821d-303a9359e4c2"
 
 # Cost guard-rail: set an email to get alerts at 50/80/100% of the limit.

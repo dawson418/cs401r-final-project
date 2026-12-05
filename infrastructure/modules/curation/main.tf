@@ -95,7 +95,7 @@ resource "aws_glue_job" "curation" {
     "--OUTPUT_PATH"                      = "s3://${var.bucket_name}/curated/greynoise/mcp_sessions/"
     "--DATABASE_NAME"                    = aws_glue_catalog_database.this.name
     "--TABLE_NAME"                       = local.table
-    "--MCP_SENSOR_ID"                    = var.mcp_sensor_id
+    "--MCP_SENSOR_IDS"                   = jsonencode(var.mcp_sensor_ids)
     "--MCP_PROFILE_ID"                   = var.mcp_profile_id
     "--TempDir"                          = "s3://${var.bucket_name}/artifacts/glue/tmp/"
   }

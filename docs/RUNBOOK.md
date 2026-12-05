@@ -60,7 +60,7 @@ make build-clean-table # rebuilds and verifies the MCP-only Athena table
 make build-clean-table
 ```
 
-The Glue job reads all raw session objects, retains only the confirmed **Boring Catfish** sensor and **MCP Server (Vulnerable)** profile, removes duplicate GreyNoise `_id` values, normalizes dotted top-level names, and writes Snappy Parquet partitioned by `event_date`. The command then runs the crawler and verifies that `count(*) = count(DISTINCT session_id)` and that only one sensor remains.
+The Glue job reads all raw session objects, retains only the configured sensor allowlist and **MCP Server (Vulnerable)** profile, removes duplicate GreyNoise `_id` values, normalizes dotted top-level names, and writes Snappy Parquet partitioned by `event_date`. The command then runs the crawler and verifies that `count(*) = count(DISTINCT session_id)`, exactly two sensors remain, and both use one MCP profile.
 
 - Catalog table: `swarmwatch_dev.mcp_sessions`
 - Curated data: `s3://<bucket>/curated/greynoise/mcp_sessions/`
@@ -80,7 +80,7 @@ This is currently an on-demand full rebuild. Run it after a material raw-data ca
 
 ## 6. Adding sensors
 
-Set `sensor_count = 2` (or 3) in `terraform.tfvars`, `make apply`, then `make install-sensor N=2`. Use different device profiles per sensor to compare what each attracts.
+Set `sensor_count` in `terraform.tfvars`, apply, and run `make install-sensor N=<number>`. Add the registered GreyNoise UUID to `mcp_sensor_ids`; assigning the MCP profile alone does not place an unlisted sensor in the pipeline.
 
 ## 7. Troubleshooting
 
