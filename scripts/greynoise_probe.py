@@ -9,8 +9,8 @@ The API key comes from $GREYNOISE_API_KEY or, if unset, from the Secrets
 Manager secret that Terraform created (via the aws CLI).
 
 Exit codes: 0 ok, 1 request failed, 2 no key.
-The auth header name is unconfirmed for v3 (documented as `key` for v2), so it
-is configurable: --header key | Authorization ...
+The deployed project account has confirmed v3 access with the `key` header. It
+remains configurable for troubleshooting: --header key | Authorization ...
 """
 
 import argparse

@@ -1,90 +1,159 @@
-# GreyNoise Swarm Honeypot on AWS: Architecture and ML Plan
+# SwarmWatch: Current Architecture and ML Decision Framework
 
-Working title: **SwarmWatch** (placeholder; rename freely).
-Status: DRAFT. Items marked **[VERIFY]** are unconfirmed and must be checked before they go into the charter.
+Status: current as of December 5, 2026. This document separates deployed components from course-required future work and candidate ideas. `CLAUDE.md` defines the source-of-truth rules; `docs/01_requirements.md` records the course requirements.
 
-## 1. Idea
-Deploy one or more GreyNoise Project Swarm sensors on AWS EC2, collect the attacker traffic they capture, and build an ML system on AWS that (a) detects anomalous or novel attacker behavior and (b) profiles/clusters traffic into interpretable attacker "types".
+## 1. Project vision
 
-## 2. How GreyNoise Swarm actually works (verified from docs)
-- A Swarm sensor is a **lightweight forwarder** on a host we control. All traffic is sent over an encrypted WireGuard tunnel to GreyNoise's cloud, and the backend makes the sensor appear as whichever **device profile** we assign. The interactive honeypot services run in GreyNoise's cloud, not on our EC2 box. ([Sensor Installation Guide](https://docs.greynoise.io/docs/sensor-installation-guide))
-- Project Swarm is free ("No subscription. No contract."). Access is requested through a Visualizer account. Captured data is described as full-fidelity session recordings, raw PCAPs, payloads, HTTP headers, TLS metadata and behavioral artifacts, comparable against GreyNoise's global baseline. ([Project Swarm](https://www.greynoise.io/project-swarm), [Use Cases](https://docs.greynoise.io/docs/swarm-use-cases))
-- **Consequence for our design:** the data lives in GreyNoise. Our AWS ingest has to pull it out via the API (or exports), so the pipeline is *API -> S3*, not *honeypot logs on disk -> S3*.
+SwarmWatch aims to develop machine-learning methods that detect, analyze, and categorize malicious activity targeting Model Context Protocol (MCP) servers. Real-world sessions are collected through honeypots, then used to explore both supervised and unsupervised approaches, including whether the data exposes attack patterns that traditional detection misses.
 
-### Host requirements (EC2)
-- Ubuntu 22.04 / 24.04 or Debian 13, Linux kernel >= 5.6, >= 1 vCPU / 512 MB RAM / 8 GB disk, root, **static public IP** (use an Elastic IP).
-- Dedicated to the sensor. Installer aborts if ports 80/443 are in use. **SSH is moved to a non-standard management port** and the session drops at the end of install, so record the port from the script output or the Sensor Details page.
-- Outbound: UDP 45000 to the GreyNoise gateway (required); UDP 25000 only if a hardware profile is assigned; TCP 443 to api.greynoise.io; DNS. Tunnel keepalive is 25 s, so do not let stateful firewalls expire UDP flows early.
-- A new sensor runs the **Default profile, which opens no ports**; assign a profile in the Visualizer or nothing is collected. GreyNoise recommends allowing all inbound ports for maximum visibility.
-- Install: Visualizer -> Observe -> Sensors -> "I have a sensor ready" gives the install command.
+The exact attack taxonomy, ML unit of analysis, labels, features, algorithms, evaluation design, serving architecture, and UI remain team decisions. Candidate ideas below are not approvals or implementation claims.
 
-### Data access
-- `GET https://api.greynoise.io/v3/sessions` takes `start_time`, `end_time` (required), `scope` (`workspace` or `demo`), Lucene `query`, `page`, `page_size` (max 100), `sort_by`. Workspace scope requires the **Sensors entitlement**; `demo` scope requires the Swarm entitlement and is **not available on export endpoints**. A 403 can mean a plan limitation. ([Get Sessions](https://docs.greynoise.io/reference/sessions))
-- The open-source [swarmnoise](https://github.com/fabs-net/swarmnoise) collector pulls Swarm sensor data through the GreyNoise API with a personal API key, workspace ID and sensor IDs, which is good evidence the API works for Swarm accounts. **[VERIFY on day 1 with our own key.]**
-- Queryable fields include network (ports, bytes, packets, TCP flags, timing), HTTP (host, URI, method, user-agent, body), TLS (JA3/JA4), SSH (HASSH), TCP fingerprints (JA4T), `classification`, GreyNoise tag metadata (incl. CVEs), Suricata signatures, and source geo/ASN/VPN/Tor flags. ([Data Field Reference](https://docs.greynoise.io/docs/all-queryable-fields))
-- Not documented: response schema, rate limits, a PCAP/export API for Swarm accounts. **[VERIFY]**
+## 2. Confirmed data source behavior
 
-## 3. Proposed AWS architecture (mapped to the minimum requirements)
+- Two `t3.small` EC2 hosts with Elastic IPs run GreyNoise Swarm forwarders. Both are assigned GreyNoise's **MCP Server (Vulnerable)** profile.
+- The EC2 instances do not run the interactive honeypot services. They forward traffic through WireGuard to GreyNoise's cloud.
+- Session data is retrieved from `GET /v3/sessions` with workspace scope. The project account has working API access using the `key` authentication header.
+- GreyNoise records include stable sensor UUIDs. `sensor_id` is the provenance key; destination IP and port are session attributes, not reliable sensor identity.
+- Raw records contain the real response schema observed from GreyNoise. The schema should be treated as evolving rather than inferred from older documentation.
+- Raw payload retention is allowed for this class research. Raw sessions, payloads, credentials, attacker identifiers, and unsanitized samples must remain out of Git and public storage.
 
-| Requirement | Proposed implementation |
+## 3. Deployed AWS data pipeline
+
+```text
+Two EC2 Swarm forwarders
+        │ WireGuard
+        ▼
+GreyNoise MCP honeypot profile and Sessions API
+        │ every 15 minutes; explicit two-sensor query
+        ▼
+EventBridge ──▶ Lambda ingest ──▶ private S3 raw JSONL.gz
+                                          │ on-demand full rebuild
+                                          ▼
+                                  Glue ETL + deduplication
+                                          │
+                                          ▼
+                              compact date-partitioned Parquet
+                                          │
+                                          ▼
+                         Glue crawler/catalog ──▶ Athena
+```
+
+### Ingestion
+
+- EventBridge runs the Lambda every 15 minutes.
+- Lambda queries only the two allowlisted sensor UUIDs.
+- API processing uses bounded one-hour windows, a two-minute lag, a ten-minute overlap, pagination, retry handling, and reserved concurrency of one.
+- The watermark lives at `state/watermark.json` in S3 and advances after every completed window. A failed or page-capped window does not advance it.
+- Raw objects are gzipped JSON Lines under `raw/greynoise/sessions/dt=YYYY-MM-DD/hh=HH/`.
+- Per-run metadata and catch-up tooling support audit and recovery.
+
+### Curation
+
+- `make build-clean-table` starts an on-demand Glue full rebuild.
+- A record must match an allowlisted sensor UUID and the confirmed MCP profile UUID.
+- Historical F5-profile records from sensor 1 remain in raw S3 but are excluded from the MCP table.
+- Duplicate GreyNoise session `_id` values are removed globally.
+- Source fields remain available; top-level names that are awkward in Athena are normalized and scalar sensor/profile/time/network helpers are added.
+- Output is compact Snappy Parquet under `curated/greynoise/mcp_sessions/`, partitioned by `event_date`.
+- The crawler registers `swarmwatch_dev.mcp_sessions`.
+- Validation requires `count(*) = count(DISTINCT session_id)`, exactly two sensors, and exactly one profile.
+
+Latest verified snapshot: 1,854,451 rows, 1,854,451 distinct session IDs, two sensors, and one MCP profile. This is a dated observation, not a fixed expected row count.
+
+## 4. Implementation status against course requirements
+
+| Area | Status | Current implementation or gap |
+|---|---|---|
+| Data collection | **Deployed** | Two EC2 Swarm forwarders with Elastic IPs and the MCP profile |
+| Scheduled ingest | **Deployed** | EventBridge, Lambda, Secrets Manager, bounded/checkpointed API windows, raw S3 |
+| Data preparation | **Partially deployed** | Glue creates the clean session-level Parquet table; feature engineering has not started |
+| Query/exploration | **Deployed** | Glue Data Catalog and Athena table |
+| Feature Store or vector store | **Not built** | Storage technology and feature entity/key are undecided |
+| Training pipeline | **Not built** | No SageMaker Pipeline, training job, evaluation step, or selected algorithms |
+| Model Registry | **Not built** | No model packages or approval workflow |
+| Deployment/inference | **Not built** | No endpoint or scoring Lambda |
+| API Gateway | **Not built** | No scoring/profile API |
+| Model Monitoring | **Not built** | No model/data-drift baseline or monitoring schedule |
+| UI/demo application | **Not built** | Framework and analyst workflow are undecided |
+| Scaling write-up | **Not final** | Candidate considerations exist below; no approved projection |
+| Pricing estimate | **Not built** | No current AWS Pricing Calculator estimate |
+
+The current Glue build is a manual full rebuild. Scheduled or incremental curation is a productionization decision, not an implemented capability.
+
+## 5. ML discovery decisions still open
+
+### Unit of analysis
+
+Candidates include one row per session, source-IP-per-time-window aggregates, campaign-level groups, or a combination. Do not build the feature schema until this is chosen or an exploratory analysis provides evidence.
+
+### Attack taxonomy and labels
+
+No final definition of an attack “type” exists. GreyNoise classification, tags/CVEs, Suricata fields, protocol fingerprints, and profile metadata may be useful as weak labels or evaluation aids, but their coverage and semantics must be measured in the actual table first. There is no confirmed ground-truth dataset.
+
+### Candidate modeling approaches
+
+These are options to compare, not selected architecture:
+
+- Rule-based frequency/rarity baselines
+- Isolation Forest or another unsupervised anomaly detector
+- SageMaker Random Cut Forest, subject to fit and service constraints
+- Clustering on engineered behavioral features
+- Text or behavior embeddings followed by clustering
+- A supervised classifier only if the exploratory analysis finds defensible labels
+
+The project vision requires exploring supervised and unsupervised techniques; it does not predetermine a winning model.
+
+### Evaluation
+
+Still to decide: temporal split design, leakage controls, metrics, synthetic anomaly use, weak-label interpretation, cluster-quality measures, and a manual-review protocol. Sensor UUID should normally remain metadata rather than an input feature unless the experiment explicitly studies sensor differences.
+
+## 6. Candidate feature families to audit
+
+Availability and null rates must be measured before selection:
+
+- Protocol, destination port, bytes, packets, duration, TCP flags, and timing
+- HTTP method, path, host, user agent, headers, and payload-derived properties
+- TLS/SSH/TCP fingerprints such as JA3/JA4/HASSH/JA4T when present
+- Suricata signatures, classifications, tags, and CVEs when present
+- Source geography, ASN/organization, hosting, VPN, proxy, or Tor indicators when present
+- Time-window aggregates per source, such as session rate and distinct ports
+- Cross-sensor observations, used carefully to avoid deployment-specific leakage
+
+Raw payloads and credentials require explicit handling rules before becoming features.
+
+## 7. Scaling and productionization topics
+
+The required scaling write-up should evaluate rather than assume:
+
+- More sensors and whether sensor allowlists should move from Terraform variables to managed metadata
+- Lambda/API pagination limits and whether scheduled polling remains appropriate
+- Incremental Glue partitions versus full rebuilds
+- Athena partition projection and Parquet file sizing
+- Offline versus online feature access
+- Batch, asynchronous, serverless, or real-time inference based on the eventual UI and latency requirement
+- Endpoint autoscaling, API throttling, caching, and tenant isolation only if those serving patterns are chosen
+- Monitoring frequency and retraining triggers based on observed drift rather than a fixed schedule
+
+## 8. Current risks and guardrails
+
+| Risk | Current treatment |
 |---|---|
-| Data source / ingest | 1+ Swarm sensors on EC2 (isolated VPC, Elastic IP, no IAM instance role). EventBridge schedule -> Lambda calls `/v3/sessions` (paginated, watermark in DynamoDB/SSM) -> raw JSON to S3 (partitioned by date/sensor). API key in Secrets Manager. |
-| Data preparation | Glue or SageMaker Processing job: flatten/clean sessions, derive features, write Parquet; Athena for exploration and for the dashboard. |
-| Feature Store | SageMaker Feature Store keyed on source IP (and/or session ID): behavioral aggregates (ports touched, sessions/hr, payload entropy, credential attempts, fingerprints, ASN/datacenter/VPN flags). |
-| Training | SageMaker Pipeline: (a) anomaly model (Isolation Forest baseline vs SageMaker Random Cut Forest), (b) profiling via embeddings + clustering. |
-| Evaluation | Pipeline step with weak-label metrics (see section 4); gates promotion into the registry. |
-| Model Registry | SageMaker Model Registry with approval status; pipeline registers each retrain. |
-| Deployment | SageMaker real-time or serverless endpoint behind Lambda. |
-| API Gateway | `POST /score` (session or IP -> anomaly score + cluster), `GET /profile/{ip}`, `GET /clusters`. |
-| Monitoring | SageMaker Model Monitor for feature/data drift (attack traffic is naturally non-stationary, so drift is a feature, not a bug) + CloudWatch alarms/SNS. |
-| UI | Streamlit (App Runner/ECS) or static dashboard on S3 + CloudFront: anomaly feed, cluster explorer, sensor-vs-baseline view. |
+| Overlapping API windows create duplicates | Preserve raw; globally deduplicate curated data on `_id` |
+| API failures or page caps skip data | Checkpoint only completed bounded windows; retry without advancing the failed window |
+| Old F5 traffic pollutes MCP analysis | Require both an allowlisted sensor UUID and the MCP profile UUID |
+| Sensor identity leaks into ML conclusions | Retain `sensor_id` as metadata; decide deliberately whether any experiment uses it |
+| Captured payloads expose sensitive material | Private encrypted S3; no raw data or unsanitized samples in Git |
+| Full Glue rebuild becomes slow or expensive | Compact Parquet is implemented; incremental curation remains future work |
+| Proposed ML services exceed account quotas | Check current quotas only after the team selects the modeling/serving design |
+| Project documents overstate progress | Use `CLAUDE.md`, this status table, and live verification; label candidates and historical documents clearly |
 
-### Candidate "unique" extensions (pick >= 1 and confirm it is not covered in Labs 1-7)
-- **Live external threat-intel source** (GreyNoise Swarm) feeding a continuously refreshed pipeline.
-- **Embedding-based behavior profiling**: embed HTTP paths/user-agents/payload heads with Bedrock Titan Text Embeddings V2, then cluster (HDBSCAN/UMAP) per source IP.
-- **LLM-written cluster descriptions** / analyst summaries with Bedrock (see quota risk below).
-- **SageMaker Random Cut Forest** or streaming path (Kinesis Data Firehose) for the anomaly stage.
+## 9. Recommended next sequence
 
-## 4. ML approach
-**Unit of analysis:** session (one connection) and source-IP-per-day aggregate.
+1. Profile the actual Athena table: schema, null rates, cardinality, time coverage, and per-sensor distributions.
+2. Decide the ML unit of analysis and draft an attack taxonomy based on observed fields.
+3. Build a reproducible feature dataset and leakage-safe temporal split.
+4. Establish simple rule-based and unsupervised baselines.
+5. Determine whether supervised learning is defensible from available labels.
+6. Select the course-required Feature Store/vector store, Pipeline, Registry, serving, monitoring, and UI components based on those findings.
 
-**Candidate questions (pick one headline, keep the rest as stretch):**
-1. *Profiling:* what distinct attacker behavior types hit the sensor, and how do they differ (mass SSH brute force, web exploit scanners tied to specific CVEs, benign research scanners, one-off recon)?
-2. *Anomaly:* which sessions/IPs deviate from the sensor's normal baseline, and are they genuinely novel?
-3. *Early warning (stretch):* do high-anomaly sessions that GreyNoise classifies as "unknown" later become tagged/known? This gives a measurable "earlier than the tag" claim, if the data volume and time window allow.
-
-**Features:** destination port, protocol, bytes/packets/duration, TCP flags, HTTP method/path/user-agent entropy, TLS JA3/JA4, SSH HASSH, credential-attempt counts, Suricata signature count, hour-of-day, distinct ports touched per IP, sensors hit, ASN/datacenter/VPN/Tor flags.
-
-**Weak labels for evaluation (no ground truth exists):** GreyNoise `classification` (malicious/benign/unknown), tag metadata and CVEs, Suricata signatures. Also inject synthetic anomalies, use a temporal train/test split, and manually review the top-k anomalies.
-
-**Baselines:** simple rules (e.g., rare-port or high-volume thresholds) versus Isolation Forest versus RCF/autoencoder, so the ML has something concrete to beat.
-
-## 5. Scaling plan (for the required write-up)
-- Ingest: more sensors/regions, Kinesis Data Firehose in place of scheduled polling, S3 partitioning, Glue/Athena partition projection.
-- Features: Feature Store online store for low-latency lookups; batch offline store for training.
-- Training: scheduled SageMaker Pipelines retraining; spot instances for cost.
-- Serving: endpoint autoscaling or serverless inference, API Gateway throttling and usage plans, caching for `/profile`.
-- Multi-tenant "SaaS" angle for the impact-for-good measure: small orgs (schools, nonprofits, clinics) deploy a sensor and get a per-tenant dashboard; compare their exposure to the global baseline.
-
-## 6. Cost estimate (to complete in the charter)
-Build it in the AWS Pricing Calculator. Line items: EC2 per sensor + Elastic IP (public IPv4 is billed hourly), S3, Lambda/EventBridge, Glue/Athena, SageMaker (processing, training, endpoint, Feature Store, Model Monitor), API Gateway, Bedrock embeddings, dashboard hosting, data transfer. **No prices were looked up here; fill them in from the calculator.**
-
-## 7. Risks and open questions
-| Risk | Mitigation |
-|---|---|
-| Swarm accounts may not get workspace API access (403) **[VERIFY]** | Test an API call the day the sensor is live. Fallbacks: manual Session Explorer exports, or the GreyNoise MCP server tools. Last resort: add a self-hosted Cowrie/T-Pot honeypot on EC2 as a second data source. |
-| Data volume or diversity too low | Multiple sensors/regions and different device profiles (a natural experiment). Start collecting immediately. |
-| Short collection window (~2 weeks before the Nov 24 pipeline milestone) | Deploy this week; build the pipeline against early data; keep the schema flexible; plan on a rolling dataset. |
-| New AWS account quotas (SageMaker ml.m5.large training was 0 in Sept; Bedrock Claude Haiku 4.5 applied quota was 0 as of Oct 2) | Re-check and request increases now (the earlier requests took days). Prefer Processing jobs/serverless endpoints, spot fallback, and Titan embeddings (which worked) over Claude. |
-| Sensor host hygiene and lockout (SSH port changes) | Dedicated, disposable instance in an isolated VPC with no IAM role; record the management port; keep Terraform/user-data to rebuild. |
-| Sensitive data (captured payloads, credentials, attacker IPs) in the group GitHub | Keep raw data out of Git; S3 Block Public Access + encryption; commit only aggregates or sanitized samples. |
-| Terms of use | Read GreyNoise Terms/Privacy for research use and the AWS Acceptable Use Policy before deploying. **[VERIFY]** |
-| Group size (3-4 required) | Confirm members and roles for the charter. |
-
-## 8. First actions (this week)
-1. Create the GreyNoise Visualizer account and request Swarm access.
-2. Launch the sensor host (Ubuntu 24.04, Elastic IP, wide-open inbound, required outbound), run the install command, note the SSH management port, assign a device profile.
-3. Make one successful `/v3/sessions` API call with our key and inspect the real response schema.
-4. Re-check/request SageMaker and Bedrock quotas.
-5. Submit the <1 page proposal by Nov 12 (draft in `03_proposal_draft.md`).
-6. Confirm group members and roles.
+This ordering is technical guidance, not a course schedule; the user manages deadlines.

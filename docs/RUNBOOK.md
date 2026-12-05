@@ -1,6 +1,6 @@
 # Runbook
 
-Operating SwarmWatch from zero to collecting data. All `make` commands run from the repo root and execute inside the Docker toolbox.
+Operating SwarmWatch from zero to collecting data. The deployed environment has two MCP-profile sensors. All `make` commands run from the repo root and execute inside the Docker toolbox.
 
 ## 0. One-time prerequisites
 
@@ -15,7 +15,7 @@ Operating SwarmWatch from zero to collecting data. All `make` commands run from 
 make up
 ```
 
-This builds the toolbox image, creates the remote-state bucket and lock table, runs `terraform init`, and `terraform apply` (it asks you to confirm). It creates the VPC, the sensor EC2 host with an Elastic IP, the S3 data bucket, the (disabled) ingest Lambda and schedule, and an empty Secrets Manager secret.
+This builds the toolbox image, creates the remote-state bucket and lock table, runs `terraform init`, and `terraform apply` (it asks you to confirm). It creates the VPC, the configured number of sensor EC2 hosts and Elastic IPs, the S3 data bucket, the ingest Lambda and schedule, the Glue curation resources, and an empty Secrets Manager secret. A fresh environment keeps ingest disabled until its API key is configured.
 
 If you change nothing, `make plan` shows no diff afterwards.
 
@@ -39,9 +39,9 @@ make catch-up-ingest # repeatedly advances a historical/lapsed watermark to curr
 make build-clean-table # rebuilds and verifies the MCP-only Athena table
 ```
 
-`make probe` is the day-one check for the biggest unknown: whether a Swarm account can read its sessions through the API.
+`make probe` validates the configured credential and Sessions API access. Workspace-scope access with the `key` header is confirmed for the deployed project account.
 
-- **HTTP 401:** wrong key or wrong header name. The header defaults to `key` (documented for API v2, unconfirmed for v3). Try `make probe ARGS="--header Authorization"`; if another name works, set `ingest_api_key_header` in `terraform.tfvars` and apply.
+- **HTTP 401:** wrong/expired key or an unexpected auth configuration. The deployed account uses the `key` header. Confirm the secret before changing `ingest_api_key_header`.
 - **HTTP 403:** invalid key or a plan limitation (workspace scope requires the Sensors entitlement). Fallback: export sessions from Session Explorer by hand, or see the fallbacks in `docs/02_architecture_and_ml_plan.md`.
 - **200 but zero records:** access works; the sensor needs a profile and time.
 

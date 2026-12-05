@@ -1,4 +1,6 @@
-# Topic Proposal (draft, <1 page): due Nov 12, 2026
+# Historical Topic Proposal Draft
+
+> This file preserves the proposal-era concept and is not current implementation documentation. The data pipeline is now deployed with two MCP-profile sensors, Lambda/S3 ingestion, and a deduplicated Glue/Athena table. The ML, Feature Store/vector store, Pipeline, Registry, serving, API Gateway, monitoring, and UI portions below remain proposed unless documented as built in `CLAUDE.md` and `docs/02_architecture_and_ml_plan.md`. The user manages deadlines.
 
 **Project:** SwarmWatch (working title): Anomaly Detection and Attacker Profiling on a GreyNoise Honeypot Sensor
 **Group:** [names and roles: fill in]

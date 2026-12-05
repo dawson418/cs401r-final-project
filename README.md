@@ -1,6 +1,6 @@
 # SwarmWatch
 
-Anomaly detection and attacker profiling on a **GreyNoise Project Swarm** honeypot sensor, built end to end on AWS for BYU CS 401-R (F26).
+BYU CS 401-R (F26) security-ML project using **GreyNoise Project Swarm** honeypots to study malicious activity targeting MCP servers. The data collection and clean-table stages are deployed; ML discovery and the course-required training, serving, monitoring, and UI stages are not built yet.
 
 A Swarm sensor is a lightweight forwarder on an EC2 host. It tunnels traffic to GreyNoise's cloud, where the honeypot services run. This repo builds two sensor hosts, continuously pulls their MCP sessions through the GreyNoise API, lands the lossless raw records in S3, and builds a deduplicated Parquet table for exploration and ML.
 
@@ -17,13 +17,15 @@ EventBridge (15 min) ─▶ Lambda ───────┘
                           ▼
              Glue Catalog + Athena: swarmwatch_dev.mcp_sessions
                           │
-        (next) Feature engineering ▶ SageMaker Pipeline ▶ Model Registry
-                          ▶ endpoint + API Gateway ▶ dashboard, with Model Monitor
+        (not built; design TBD) feature engineering ▶ training/evaluation
+                          ▶ registry/store ▶ serving/API ▶ monitoring/UI
 ```
 
 ## Quick start
 
 Prerequisites: Docker, and AWS credentials for the account (see `.env.example`).
+
+For a fresh environment:
 
 ```bash
 make up              # build toolbox, bootstrap remote state, terraform init + apply

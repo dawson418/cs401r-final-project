@@ -35,7 +35,7 @@ variable "sensor_instance_type" {
 }
 
 variable "sensor_count" {
-  description = "Number of Swarm sensor hosts (each gets an Elastic IP). Use 2-3 with different device profiles for comparison"
+  description = "Number of Swarm sensor hosts; each gets an Elastic IP and must be registered and profiled in GreyNoise"
   type        = number
   default     = 1
 }

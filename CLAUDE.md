@@ -17,7 +17,7 @@ Treat everything beyond that vision according to the categories below. Proposal-
 ## Documents and their authority
 
 - `docs/01_requirements.md`: course requirements extracted from `Final_Project_F26.pptx`; these are assignment constraints, not proof that a component is implemented.
-- `docs/02_architecture_and_ml_plan.md`: early architecture and ML brainstorming. It contains stale **[VERIFY]** markers and proposed services. Do not describe its proposals as built or selected.
+- `docs/02_architecture_and_ml_plan.md`: current architecture/status summary plus an ML decision framework. It explicitly separates deployed components from unbuilt requirements and candidate approaches; do not describe candidates as selected.
 - `docs/03_proposal_draft.md`: proposal-era narrative, not current implementation status.
 - `docs/RUNBOOK.md`: current operating instructions for deployed ingestion and curation.
 - `README.md`: current repository overview and high-level status.

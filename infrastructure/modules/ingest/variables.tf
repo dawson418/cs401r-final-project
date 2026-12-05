@@ -48,7 +48,7 @@ variable "api_base" {
 }
 
 variable "api_key_header" {
-  description = "HTTP header that carries the API key. 'key' is documented for v2 and unconfirmed for v3; change if make probe returns 401"
+  description = "HTTP header that carries the API key. The deployed project account has confirmed v3 workspace access with 'key'"
   type        = string
   default     = "key"
 }
