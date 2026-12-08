@@ -38,6 +38,21 @@ output "curation_database_name" {
   value       = module.curation.database_name
 }
 
+output "data_engineer_role_arn" {
+  description = "ARN of the DataEngineer role used by ingest and curation"
+  value       = module.iam.data_engineer_role_arn
+}
+
+output "ml_engineer_role_arn" {
+  description = "ARN of the MLEngineer role used by the SageMaker domain"
+  value       = module.iam.ml_engineer_role_arn
+}
+
+output "sagemaker_domain_id" {
+  description = "ID of the idle SageMaker domain"
+  value       = module.sagemaker.domain_id
+}
+
 output "curation_table_name" {
   description = "Glue Data Catalog table with one row per MCP session ID"
   value       = module.curation.table_name

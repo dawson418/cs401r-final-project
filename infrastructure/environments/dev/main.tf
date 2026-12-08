@@ -48,12 +48,41 @@ module "storage" {
   force_destroy = var.force_destroy_data
 }
 
+module "iam" {
+  source      = "../../modules/iam"
+  project     = var.project
+  environment = var.environment
+  bucket_arn  = module.storage.bucket_arn
+}
+
+module "ml_network" {
+  source              = "../../modules/ml_network"
+  project             = var.project
+  environment         = var.environment
+  vpc_cidr            = var.ml_vpc_cidr
+  public_subnet_cidr  = var.ml_public_subnet_cidr
+  private_subnet_cidr = var.ml_private_subnet_cidr
+  availability_zone   = data.aws_availability_zones.available.names[0]
+  enable_nat_gateway  = var.ml_enable_nat_gateway
+}
+
+module "sagemaker" {
+  source             = "../../modules/sagemaker"
+  project            = var.project
+  environment        = var.environment
+  vpc_id             = module.ml_network.vpc_id
+  subnet_ids         = [module.ml_network.private_subnet_id]
+  security_group_ids = [module.ml_network.security_group_id]
+  execution_role_arn = module.iam.ml_engineer_role_arn
+}
+
 module "ingest" {
   source              = "../../modules/ingest"
   project             = var.project
   environment         = var.environment
   bucket_name         = module.storage.bucket_name
   bucket_arn          = module.storage.bucket_arn
+  role_arn            = module.iam.data_engineer_role_arn
   source_dir          = "${path.root}/../../../src/ingest"
   enabled             = var.ingest_enabled
   schedule_expression = var.ingest_schedule
@@ -71,6 +100,7 @@ module "curation" {
   bucket_name    = module.storage.bucket_name
   bucket_arn     = module.storage.bucket_arn
   script_path    = "${path.root}/../../../src/curation/build_mcp_sessions.py"
+  role_arn       = module.iam.data_engineer_role_arn
   mcp_sensor_ids = var.mcp_sensor_ids
   mcp_profile_id = var.mcp_profile_id
 }

@@ -1,7 +1,7 @@
 # Data lake bucket. Prefixes:
 #   raw/greynoise/sessions/dt=YYYY-MM-DD/hh=HH/   gzipped JSON Lines from the ingest Lambda
 #   state/                                        ingest watermark, run summaries, schema sample
-#   curated/  features/  artifacts/               later pipeline stages
+#   curated/  features/  artifacts/  datacapture/  monitoring/
 #
 # Captured sessions can contain attacker payloads and credentials, so the bucket
 # is private, encrypted and versioned. Never copy raw objects into Git.

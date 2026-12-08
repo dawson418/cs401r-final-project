@@ -37,57 +37,9 @@ resource "aws_cloudwatch_log_group" "ingest" {
   retention_in_days = var.log_retention_days
 }
 
-data "aws_iam_policy_document" "assume" {
-  statement {
-    actions = ["sts:AssumeRole"]
-
-    principals {
-      type        = "Service"
-      identifiers = ["lambda.amazonaws.com"]
-    }
-  }
-}
-
-data "aws_iam_policy_document" "permissions" {
-  statement {
-    sid       = "Logs"
-    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
-    resources = ["${aws_cloudwatch_log_group.ingest.arn}:*"]
-  }
-
-  statement {
-    sid       = "ReadApiKey"
-    actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.greynoise.arn]
-  }
-
-  statement {
-    sid       = "ReadWriteRawAndState"
-    actions   = ["s3:GetObject", "s3:PutObject"]
-    resources = ["${var.bucket_arn}/raw/*", "${var.bucket_arn}/state/*"]
-  }
-
-  statement {
-    sid       = "ListBucket"
-    actions   = ["s3:ListBucket"]
-    resources = [var.bucket_arn]
-  }
-}
-
-resource "aws_iam_role" "lambda" {
-  name               = "${local.function_name}-role"
-  assume_role_policy = data.aws_iam_policy_document.assume.json
-}
-
-resource "aws_iam_role_policy" "lambda" {
-  name   = "${local.function_name}-policy"
-  role   = aws_iam_role.lambda.id
-  policy = data.aws_iam_policy_document.permissions.json
-}
-
 resource "aws_lambda_function" "ingest" {
   function_name    = local.function_name
-  role             = aws_iam_role.lambda.arn
+  role             = var.role_arn
   runtime          = "python3.12"
   handler          = "handler.lambda_handler"
   filename         = data.archive_file.lambda.output_path
@@ -118,7 +70,7 @@ resource "aws_lambda_function" "ingest" {
     }
   }
 
-  depends_on = [aws_cloudwatch_log_group.ingest, aws_iam_role_policy.lambda]
+  depends_on = [aws_cloudwatch_log_group.ingest]
 }
 
 resource "aws_cloudwatch_event_rule" "schedule" {

@@ -18,6 +18,11 @@ variable "bucket_arn" {
   type        = string
 }
 
+variable "role_arn" {
+  description = "Execution role ARN for the Glue job and crawler. The DataEngineer role supplies the curation permissions."
+  type        = string
+}
+
 variable "script_path" {
   description = "Local path to the Glue curation script"
   type        = string

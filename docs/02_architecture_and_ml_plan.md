@@ -57,23 +57,35 @@ EventBridge ──▶ Lambda ingest ──▶ private S3 raw JSONL.gz
 - Output is compact Snappy Parquet under `curated/greynoise/mcp_sessions/`, partitioned by `event_date`.
 - The crawler registers `swarmwatch_dev.mcp_sessions`.
 - Validation requires `count(*) = count(DISTINCT session_id)`, exactly two sensors, and exactly one profile.
+- The ingest Lambda, the Glue job, and the crawler assume the `DataEngineer` role. That role carries the permissions those jobs used before the switch, including the GreyNoise secret read and the raw, state, and curated prefixes. It does not include Feature Store writes.
 
 Latest verified snapshot: 1,854,451 rows, 1,854,451 distinct session IDs, two sensors, and one MCP profile. This is a dated observation, not a fixed expected row count.
+
+### ML platform skeleton
+
+These resources sit beside the collector. They do not change the sensor VPC, the schedule, or the raw object layout.
+
+- Service roles: `DataEngineer`, `MLEngineer`, `ModelMonitor`, and `ModelMonitorExecution`.
+- A second VPC, `10.30.0.0/16`, with one public subnet and one private subnet. NAT is off.
+- An idle SageMaker domain and an `MLEngineer` user profile in the private subnet. No Studio app is launched. Opening Studio needs NAT or VPC endpoints later.
+- Empty `datacapture/` and `monitoring/` prefixes in the existing data bucket.
+
+No Feature Store group, training job, endpoint, or monitoring schedule is deployed.
 
 ## 4. Implementation status against course requirements
 
 | Area | Status | Current implementation or gap |
 |---|---|---|
 | Data collection | **Deployed** | Two EC2 Swarm forwarders with Elastic IPs and the MCP profile |
-| Scheduled ingest | **Deployed** | EventBridge, Lambda, Secrets Manager, bounded/checkpointed API windows, raw S3 |
-| Data preparation | **Partially deployed** | Glue creates the clean session-level Parquet table; feature engineering has not started |
+| Scheduled ingest | **Deployed** | EventBridge, Lambda on the DataEngineer role, Secrets Manager, bounded/checkpointed API windows, raw S3 |
+| Data preparation | **Partially deployed** | Glue, running as DataEngineer, creates the clean session-level Parquet table; feature engineering has not started |
 | Query/exploration | **Deployed** | Glue Data Catalog and Athena table |
 | Feature Store or vector store | **Not built** | Storage technology and feature entity/key are undecided |
-| Training pipeline | **Not built** | No SageMaker Pipeline, training job, evaluation step, or selected algorithms |
+| Training pipeline | **Not built** | Idle SageMaker domain and MLEngineer role exist. No pipeline, training job, or selected algorithm |
 | Model Registry | **Not built** | No model packages or approval workflow |
 | Deployment/inference | **Not built** | No endpoint or scoring Lambda |
 | API Gateway | **Not built** | No scoring/profile API |
-| Model Monitoring | **Not built** | No model/data-drift baseline or monitoring schedule |
+| Model Monitoring | **Not built** | ModelMonitor roles and empty capture prefixes exist. No baseline or monitoring schedule |
 | UI/demo application | **Not built** | Framework and analyst workflow are undecided |
 | Scaling write-up | **Not final** | Candidate considerations exist below; no approved projection |
 | Pricing estimate | **Not built** | No current AWS Pricing Calculator estimate |

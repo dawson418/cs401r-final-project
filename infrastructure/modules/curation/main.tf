@@ -9,59 +9,6 @@ resource "aws_glue_catalog_database" "this" {
   name = local.database
 }
 
-data "aws_iam_policy_document" "assume" {
-  statement {
-    actions = ["sts:AssumeRole"]
-
-    principals {
-      type        = "Service"
-      identifiers = ["glue.amazonaws.com"]
-    }
-  }
-}
-
-resource "aws_iam_role" "glue" {
-  name               = "${local.job_name}-role"
-  assume_role_policy = data.aws_iam_policy_document.assume.json
-}
-
-resource "aws_iam_role_policy_attachment" "glue_service" {
-  role       = aws_iam_role.glue.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSGlueServiceRole"
-}
-
-data "aws_iam_policy_document" "data_lake" {
-  statement {
-    sid = "ListDataLake"
-    actions = [
-      "s3:GetBucketLocation",
-      "s3:ListBucket",
-    ]
-    resources = [var.bucket_arn]
-  }
-
-  statement {
-    sid = "ReadRawWriteCurated"
-    actions = [
-      "s3:DeleteObject",
-      "s3:GetObject",
-      "s3:PutObject",
-    ]
-    resources = [
-      "${var.bucket_arn}/raw/*",
-      "${var.bucket_arn}/curated/*",
-      "${var.bucket_arn}/artifacts/glue/*",
-      "${var.bucket_arn}/state/curation/*",
-    ]
-  }
-}
-
-resource "aws_iam_role_policy" "data_lake" {
-  name   = "${local.job_name}-data-lake"
-  role   = aws_iam_role.glue.id
-  policy = data.aws_iam_policy_document.data_lake.json
-}
-
 resource "aws_s3_object" "script" {
   bucket = var.bucket_name
   key    = "artifacts/glue/${basename(var.script_path)}"
@@ -71,7 +18,7 @@ resource "aws_s3_object" "script" {
 
 resource "aws_glue_job" "curation" {
   name              = local.job_name
-  role_arn          = aws_iam_role.glue.arn
+  role_arn          = var.role_arn
   glue_version      = "4.0"
   worker_type       = var.worker_type
   number_of_workers = var.number_of_workers
@@ -100,15 +47,11 @@ resource "aws_glue_job" "curation" {
     "--TempDir"                          = "s3://${var.bucket_name}/artifacts/glue/tmp/"
   }
 
-  depends_on = [
-    aws_iam_role_policy.data_lake,
-    aws_iam_role_policy_attachment.glue_service,
-  ]
 }
 resource "aws_glue_crawler" "curated" {
   name          = "${local.name_prefix}-mcp-sessions"
   database_name = aws_glue_catalog_database.this.name
-  role          = aws_iam_role.glue.arn
+  role          = var.role_arn
 
   s3_target {
     path = "s3://${var.bucket_name}/curated/greynoise/mcp_sessions/"
@@ -119,8 +62,4 @@ resource "aws_glue_crawler" "curated" {
     update_behavior = "UPDATE_IN_DATABASE"
   }
 
-  depends_on = [
-    aws_iam_role_policy.data_lake,
-    aws_iam_role_policy_attachment.glue_service,
-  ]
 }

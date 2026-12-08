@@ -16,7 +16,7 @@ variable "bucket_name" {
 variable "prefixes" {
   description = "Top-level S3 prefixes to create in the data bucket"
   type        = list(string)
-  default     = ["raw/", "state/", "curated/", "features/", "artifacts/"]
+  default     = ["raw/", "state/", "curated/", "features/", "artifacts/", "datacapture/", "monitoring/"]
 }
 
 variable "force_destroy" {

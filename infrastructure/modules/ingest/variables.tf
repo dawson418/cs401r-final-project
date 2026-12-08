@@ -18,6 +18,11 @@ variable "bucket_arn" {
   type        = string
 }
 
+variable "role_arn" {
+  description = "Execution role ARN for the ingest Lambda. The DataEngineer role supplies the ingest permissions."
+  type        = string
+}
+
 variable "source_dir" {
   description = "Directory containing handler.py, zipped as the Lambda package"
   type        = string

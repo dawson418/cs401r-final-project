@@ -119,3 +119,27 @@ variable "force_destroy_data" {
   type        = bool
   default     = false
 }
+
+variable "ml_vpc_cidr" {
+  description = "CIDR block for the ML VPC. Kept separate from the sensor VPC."
+  type        = string
+  default     = "10.30.0.0/16"
+}
+
+variable "ml_public_subnet_cidr" {
+  description = "CIDR block for the public subnet in the ML VPC"
+  type        = string
+  default     = "10.30.0.0/24"
+}
+
+variable "ml_private_subnet_cidr" {
+  description = "CIDR block for the private subnet that holds the SageMaker domain"
+  type        = string
+  default     = "10.30.1.0/24"
+}
+
+variable "ml_enable_nat_gateway" {
+  description = "Create a NAT gateway in the ML VPC. Leave false while the SageMaker domain is idle."
+  type        = bool
+  default     = false
+}
