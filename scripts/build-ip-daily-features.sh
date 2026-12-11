@@ -13,9 +13,17 @@ REGION="${AWS_DEFAULT_REGION:-us-east-2}"
 ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
 BUCKET="swarmwatch-dev-data-${ACCOUNT_ID}"
 DATABASE="swarmwatch_dev"
-TABLE="ip_daily_features"
-PREFIX="features/ip_daily/"
-SQL_FILE="$(dirname "$0")/../src/features/ip_daily_features.sql"
+# FEATURE_VERSION=v1 (default) or v2 selects the SQL, table, and S3 prefix.
+FEATURE_VERSION="${FEATURE_VERSION:-v1}"
+if [ "${FEATURE_VERSION}" = "v1" ]; then
+  TABLE="ip_daily_features"
+  PREFIX="features/ip_daily/"
+  SQL_FILE="$(dirname "$0")/../src/features/ip_daily_features.sql"
+else
+  TABLE="ip_daily_features_${FEATURE_VERSION}"
+  PREFIX="features/ip_daily_${FEATURE_VERSION}/"
+  SQL_FILE="$(dirname "$0")/../src/features/ip_daily_features_${FEATURE_VERSION}.sql"
+fi
 RESULTS="s3://${BUCKET}/artifacts/athena/results/"
 
 run_query() {

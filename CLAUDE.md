@@ -59,6 +59,8 @@ The following was confirmed from the code and live AWS/GreyNoise checks on Decem
 - Exploratory analysis of the curated table (results in `docs/04_ml_experiment_log.md`)
 - Feature set v1: `swarmwatch_dev.ip_daily_features`, one row per source IP per UTC day, built by `make build-features` from `src/features/ip_daily_features.sql`
 - SageMaker Feature Store group `swarmwatch-dev-ip-daily` (Terraform module `feature_store`, online and offline stores), loaded by `make load-feature-store`
+- Feature set v2 table `swarmwatch_dev.ip_daily_features_v2` (adds port-family shares and TTL), built by `FEATURE_VERSION=v2 make build-features`; not yet loaded into a Feature Store group
+- Model code in `src/models/` (two-stage k-means, cluster-label logistic regression, Isolation Forest, Bedrock cluster naming with threat levels, group-mix drift, GreyNoise-graded evaluation)
 
 ## Course requirements still to satisfy
 
@@ -69,7 +71,8 @@ The course deck requires an end-to-end system through model monitoring. The fina
 Do not claim any of these are implemented:
 
 - A session-level feature slice for the sessions that carried data, or payload embeddings/vector store
-- Supervised classifier, anomaly detector, clustering model, embeddings, or model comparison
+- A deployed/registered model: the clustering, cluster-label classifier, Isolation Forest, AI cluster naming (Bedrock), and drift check exist as code in `src/models/` and were evaluated locally (see the ML log), but are not trained in SageMaker, registered, or served
+- Payload embeddings
 - Final attack taxonomy, training labels, or ground-truth dataset
 - SageMaker training/evaluation Pipeline
 - Model Registry integration or approval workflow
@@ -85,6 +88,8 @@ Do not claim any of these are implemented:
 - Start unsupervised: clustering for campaigns plus anomaly scores, served through a threat-scoring API, with new-cluster alerts as monitoring. Build to the class-lab standard.
 - Main unit of analysis: one source IP per UTC day.
 - Sensor identity is excluded from features; GreyNoise classification/tags (`gn_*`) are evaluation-only, and context columns (`ctx_*`) are not model inputs by default.
+- GreyNoise labels are never used for training or decisions (user decision, December 11, 2026); every decision must come from the models. GreyNoise only grades results.
+- AWS access for this work: profile `swarmwatch-keys` (IAM user `hayden-cli`). Claude Haiku on Bedrock is enabled for the account; Claude Haiku 5.5 is not available on this Free-plan account.
 - `docs/04_ml_experiment_log.md` is the plain-English, teammate-facing history: record only real decisions, experiments, and results.
 
 ## Open decisions — ask before assuming

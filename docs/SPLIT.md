@@ -151,6 +151,7 @@ The model endpoint (H7) takes an IP's feature row (or an IP, which it looks up i
   "attacker_group": "Unknown MCP reconnaissance",
   "group_summary": "Probes MCP endpoints from cloud hosts, lists tools, never authenticates",
   "attacker_type": "mcp_reconnaissance",
+  "threat_level": 4,
   "confidence": 0.94,
   "unusualness": 87.5,
   "action": "block",
@@ -163,6 +164,7 @@ The model endpoint (H7) takes an IP's feature row (or an IP, which it looks up i
 
 - `action` is one of `allow`, `monitor`, `rate_limit`, `block`.
 - `notify` is one of `none`, `security_team_digest`, `mcp_owner`, `analyst_review`, `security_team_page`.
+- `threat_level` (1–5) comes from the AI-named group, and a human can confirm it. Actions follow it: 1 allow, 2 monitor, 3 rate_limit, 4 block (digest), 5 block (page).
 - `auto` is `true` when the action should be enforced without a human. When it is `false`, the action waits in the dashboard's review queue for approval.
 - `attacker_type` is one of:
   - `research_scanner`
@@ -171,6 +173,8 @@ The model endpoint (H7) takes an IP's feature row (or an IP, which it looks up i
   - `broad_port_sweeper`
   - `udp_icmp_prober`
   - `web_scanner`
+  - `credential_bruteforce`
+  - `botnet_propagation`
   - `mcp_reconnaissance`
   - `exploitation_attempt`
   - `new_pattern`
