@@ -6,7 +6,9 @@ answer key. They never reach training or decisions, so this is a fair test.
 Targets, fixed before tuning (docs/04_ml_experiment_log.md):
 - bad_covered    >= 0.70  protective action (block / rate_limit) on IP-days
                           GreyNoise calls malicious or suspicious
-- benign_blocked <= 0.10  blocks on IP-days GreyNoise calls harmless
+- benign_affected <= 0.10 blocks OR rate-limits on IP-days GreyNoise calls
+                          harmless (rate-limiting everyone would otherwise
+                          look like perfect coverage)
 - drift alert fires on the first day of the November 17 burst, and rarely on
   ordinary days (checked by burst_replay())
 - groups are stable on new data (classifier_agreement, high)
@@ -16,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 PROTECTIVE = {"block", "rate_limit"}
-TARGETS = {"bad_covered": 0.70, "benign_blocked": 0.10}
+TARGETS = {"bad_covered": 0.70, "benign_affected": 0.10}
 
 
 def decisions_frame(model, frame):
@@ -58,6 +60,8 @@ def impact_metrics(model, frame):
         "rows": int(len(d)),
         "bad_covered": round(float(protective[bad].mean()), 4) if bad.any() else None,
         "benign_blocked": round(float(blocked[benign].mean()), 4) if benign.any() else None,
+        "benign_affected": round(float(protective[benign].mean()), 4) if benign.any() else None,
+        "all_traffic_affected": round(float(protective.mean()), 4),
         "bad_blocked": round(float(blocked[bad].mean()), 4) if bad.any() else None,
         "auto_share": round(float(d["auto"].mean()), 4),
         "review_share": round(float((d["notify"] == "analyst_review").mean()), 4),
@@ -70,7 +74,7 @@ def impact_metrics(model, frame):
     }
     m["meets_targets"] = bool(
         m["bad_covered"] is not None and m["bad_covered"] >= TARGETS["bad_covered"]
-        and m["benign_blocked"] is not None and m["benign_blocked"] <= TARGETS["benign_blocked"]
+        and m["benign_affected"] is not None and m["benign_affected"] <= TARGETS["benign_affected"]
     )
     return m
 

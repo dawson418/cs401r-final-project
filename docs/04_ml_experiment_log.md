@@ -180,3 +180,76 @@ Every decision now comes from our own models. GreyNoise's labels are used only a
 - **Coverage (37%) is below the 70% target.** Almost half the malicious traffic sits in one large group: single-packet scans of random ports from cloud-hosted Linux machines. The AI keeps rating that group as low threat because it mixes attackers with ordinary cloud traffic.
 - **The AI's threat ratings vary between runs** after small prompt changes, so a person should confirm each group's threat level before it drives blocking.
 - **We've tuned against the test week several times,** which risks overfitting to it. Further tuning should use a separate validation week, with the test week kept for one final grade.
+
+## December 11, 2026: Was the November burst really one campaign?
+
+The clustering grouped about 17,700 IPs together because they *behaved* alike (bare probes of port 443). That alone doesn't prove coordination, so we checked the raw data:
+- **Same start time.** 16,367 of the 17,655 IPs first appeared on November 17. Traffic jumped from about 9 probes an hour to over 5,000 at exactly 06:00 UTC.
+- **Same tool.** 99.97% of the 1.09 million probes used just three TCP fingerprints, in almost exactly equal thirds. That looks like one scanning tool cycling through three settings.
+- **Same origin.** 88% of the IPs are in Turkish hosting networks.
+- **Same rhythm.** A typical IP sent about 53 probes over 6 days.
+- **Caveat:** none of these connections completed, so the source addresses could be forged. Either way, the evidence points to a single operator, not thousands of unrelated scanners.
+
+**Conclusion:** the model was right to single this out, but proving coordination took extra evidence (timing and tool fingerprints) that the model's features did not include.
+
+## December 11, 2026: Can the model predict which attackers will escalate?
+
+**Idea:** from an IP's first day of activity, predict what it will do in the following 7 days. The labels come from what each IP actually did later in our own data, not from GreyNoise or rules. We trained on IPs first seen November 12–21 and tested on IPs first seen November 22–28.
+
+| Prediction | How common | How well the model ranks it (AUC, 0.5 = guessing) | Top 5% of IPs it flags |
+|---|---|---|---|
+| Will the IP come back at all? | 35% | 0.65 (weak) | 57% come back (1.6× average) |
+| Will a bare scanner start sending real requests? | 1.2% | **0.83** | 7.3% do (**5.9×** average); catches 29% of them |
+| Will it start probing MCP? | 0.13% | **0.84** | 1.6% do (**12.5×** average); catches 62% of them |
+
+**What this means:** the model learns real early-warning signals. A short watchlist of the top 5% of new IPs holds most of the future MCP probers. But only 8 IPs in the test window went on to probe MCP, so that result is promising rather than proven.
+
+## December 11, 2026: Optimizing the threat ratings, and a correction
+
+**Changes:**
+- We split the data three ways: train November 12–24, tune on November 25–28, and keep November 29–December 5 for one final grade.
+- Claude now gets stronger evidence about each group, all from our own data: how many members came back on a later day, how many later escalated to real requests or MCP probing, and the share with Linux/IoT-like versus high TTLs.
+- Each group is rated three times and the middle answer is used. The three votes now agree almost every time.
+
+**At first this looked like a big win** (85% of malicious traffic covered, 0.7% of harmless traffic blocked). Checked properly, it isn't:
+- Claude rated the large mixed groups "medium," which means rate-limit, and that ended up **slowing down 88% of harmless traffic**.
+- Counted honestly, the result is **25% of malicious traffic blocked at 0.7% harmless blocked**. The rate-limit tier adds nothing.
+- The evaluation now counts slowed-down harmless traffic as collateral damage.
+
+**Correction to an earlier claim:** we said GreyNoise's labels rely on information our honeypot can't see. A test model trained directly on GreyNoise labels predicted them almost perfectly from our features (0.98), so **the information is in our data**. What's missing is the *judgment* of which behavior counts as malicious. The clearest example: the group where most missed malicious traffic sits and a mostly harmless group look nearly identical in behavior (both low-TTL random-port scanners on cloud hosts), yet GreyNoise rates them very differently. Without labels, some source of judgment has to decide: GreyNoise, people, or an AI model. Claude's judgment on these ambiguous groups is the limiting factor.
+
+## December 11, 2026: A stronger AI judge (Claude Sonnet 4.6) with example members
+
+- We switched the group namer from Claude Haiku 4.5 to **Claude Sonnet 4.6**, the strongest model this AWS account can use. Newer models, including Haiku 5.5 and Opus, are blocked for this account, most likely because of its Free plan.
+- Alongside the averages, Claude now sees five example members per group, with no IP addresses.
+- **Sonnet judges lookalike groups much better.** It rated the research-heavy random-port group threat 1 (Haiku had said 3) and SSH scanners threat 4.
+- **The threat-1 bucket is now clean:** 11,612 IP-days, only 0.9% malicious.
+
+**Validation week:**
+
+| Policy | Malicious covered | Harmless affected |
+|---|---|---|
+| Block only threat 4–5 | 33% (up from 25%) | 2.1% |
+| Also rate-limit threat 3 | 84% | 33% (target is 10% or less) |
+
+The remaining gap is one big group: cloud-hosted, low-TTL random-port scanners that mix attackers with harmless traffic. Sonnet rates it threat 3.
+
+A naming run with Sonnet costs about $2 of AWS credit and takes about 12 minutes.
+
+**Follow-up: can a per-IP score fix the threat-3 group?** We tried ranking IPs inside threat-3 groups by the label-free "will escalate later" model. It ranks them almost exactly *backwards* relative to GreyNoise's malicious labels (0.19, where 0.5 is guessing). In our data, the IPs that come back and send real requests are mostly research scanners doing follow-up checks; the malicious ones probe once and disappear. **"Escalates later" is not a sign of malice here**, so we don't use it to decide blocks. The escalation predictor is still accurate at what it predicts (who will send real requests or probe MCP), but that isn't the same thing as who is malicious.
+
+## December 11, 2026: Final grade on the untouched test week
+
+The model trained on November 12–24 (with Sonnet threat levels) was graded **once** on November 29–December 5, data never used for training or tuning. That week has 42,485 IP-days: 1,943 that GreyNoise calls malicious and 23,970 it calls harmless.
+
+| Response policy | Malicious caught | Harmless affected |
+|---|---|---|
+| **Cautious:** block threat 4–5 | **32%** | **2.0%** |
+| **Aggressive:** also rate-limit threat 3 | **83%** | 32% |
+
+- The groups rated "harmless" (threat 1) cover 20,433 IP-days and are only 1.0% malicious.
+- 49 of 50 MCP-probing IP-days were blocked; the other was rate-limited.
+- The supervised classifier agrees with the clustering 99.4% of the time.
+- These numbers almost exactly match the validation week (33% / 2.1% and 84% / 33%), so the results hold up on new data rather than being tuned to one week.
+
+**Which policy to use is still open.** Cautious meets the "at most 10% collateral" target; aggressive catches far more but slows a third of harmless traffic.

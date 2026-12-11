@@ -19,6 +19,7 @@ import re
 import time
 
 import boto3
+import numpy as np
 
 from swarmwatch_model import ATTACKER_TYPES
 
@@ -26,7 +27,8 @@ from swarmwatch_model import ATTACKER_TYPES
 # on 2026-12-11). Amazon Nova Pro is the fallback. Override with SWARMWATCH_NAMER_MODEL.
 CLAUDE_MODEL_ID = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
 NOVA_MODEL_ID = "us.amazon.nova-pro-v1:0"
-MODEL_ID = os.environ.get("SWARMWATCH_NAMER_MODEL", CLAUDE_MODEL_ID)
+SONNET_MODEL_ID = "us.anthropic.claude-sonnet-4-6"  # strongest model available to this account
+MODEL_ID = os.environ.get("SWARMWATCH_NAMER_MODEL", SONNET_MODEL_ID)
 
 # Profile keys starting with this prefix come from GreyNoise and are for
 # grading only; they must never reach the namer.
@@ -103,6 +105,10 @@ def behavior_stats(profile):
             lines.append(f"- {meaning}: {profile[key]:.3g}")
     lines.append(f"- members (IP-days): {profile['members']}; distinct IPs: {profile.get('distinct_ips')}")
     lines.append(f"- share of members that probed MCP endpoints: {profile['share_mcp']:.0%}")
+    if "share_low_ttl" in profile:
+        lines.append(f"- share of members with Linux/IoT-like TTLs (under 80): {profile['share_low_ttl']:.0%}; with high TTLs (100+): {profile['share_high_ttl']:.0%}")
+        lines.append(f"- share of members whose IP came back on a later day: {profile['share_returning']:.0%}")
+        lines.append(f"- share of bare-scanning members whose IP LATER escalated to real requests or MCP probing: {profile['share_later_escalating']:.1%} (dataset average is about 1%; higher means this group tends to lead to attacks)")
     if profile.get("network_types"):
         lines.append(f"- most common network types: {profile['network_types']}")
     if profile.get("top_countries"):
@@ -111,10 +117,14 @@ def behavior_stats(profile):
         members = max(int(profile["members"]), 1)
         owners = ", ".join(f"{k} ({v / members:.0%} of members)" for k, v in profile["top_network_owners"].items())
         lines.append(f"- top network owners (WHOIS organization), with share of members: {owners}")
+    if profile.get("examples"):
+        lines.append("- five example members (one IP-day each; shares are fractions of that IP's connections):")
+        for ex in profile["examples"]:
+            lines.append("    " + json.dumps(ex))
     return "\n".join(lines)
 
 
-def name_one(client, profile):
+def name_one(client, profile, temperature=0.0):
     prompt = PROMPT.format(
         stats=behavior_stats({k: v for k, v in profile.items() if not k.startswith(WITHHELD_PREFIX)}),
         types=", ".join(ATTACKER_TYPES),
@@ -123,7 +133,7 @@ def name_one(client, profile):
     reply = client.converse(
         modelId=MODEL_ID,
         messages=[{"role": "user", "content": [{"text": prompt}]}],
-        inferenceConfig={"maxTokens": 400, "temperature": 0},
+        inferenceConfig={"maxTokens": 400, "temperature": temperature},
     )
     text = reply["output"]["message"]["content"][0]["text"]
     match = re.search(r"\{.*\}", text, re.S)
@@ -143,19 +153,30 @@ def name_one(client, profile):
     }
 
 
-def name_clusters(profiles, session=None, region="us-east-2", attempts=4):
-    """Return {cluster: {"name", "summary", "attacker_type", "source"}} for every cluster."""
+def name_clusters(profiles, session=None, region="us-east-2", attempts=4, votes=3):
+    """Return {cluster: {"name", "summary", "attacker_type", "threat_level", "source"}} for every cluster.
+
+    Threat ratings vary between runs, so each group is rated `votes` times
+    (the first at temperature 0, the rest at 0.7) and the median level is used.
+    """
     client = (session or boto3.Session(region_name=region)).client("bedrock-runtime", region_name=region)
     names = {}
     for cluster, profile in profiles.items():
         error = None
-        for attempt in range(attempts):
-            try:
-                names[cluster] = name_one(client, profile)
-                break
-            except Exception as exc:  # throttling or a malformed reply: back off and retry
-                error = exc
-                time.sleep(2 ** attempt)
+        samples = []
+        for vote in range(votes):
+            for attempt in range(attempts):
+                try:
+                    samples.append(name_one(client, profile, temperature=0.0 if vote == 0 else 0.7))
+                    break
+                except Exception as exc:  # throttling or a malformed reply: back off and retry
+                    error = exc
+                    time.sleep(2 ** attempt)
+        if samples:
+            chosen = dict(samples[0])
+            chosen["threat_level"] = int(np.median([x["threat_level"] for x in samples]))
+            chosen["threat_votes"] = [x["threat_level"] for x in samples]
+            names[cluster] = chosen
         if cluster not in names:  # fall back to the rule hint and record why
             hint = profile.get("rule_hint", "background_noise")
             names[cluster] = {

@@ -154,6 +154,17 @@ def cluster_profiles(frame, labels):
     the namer never sees them (see name_clusters.WITHHELD_PREFIX).
     """
     gn = frame["gn_classification"] if "gn_classification" in frame else pd.Series("unknown", index=frame.index)
+    # Self-labeled evidence from our own data (no GreyNoise): did this IP come
+    # back on a later day, and did it escalate (send real requests or probe MCP)?
+    later_return = np.zeros(len(frame), dtype=bool)
+    later_escalate = np.zeros(len(frame), dtype=bool)
+    if "source_ip" in frame and "event_date" in frame:
+        talk = is_talker(frame)
+        days = pd.DataFrame({"ip": frame["source_ip"].to_numpy(), "d": frame["event_date"].to_numpy(), "esc": talk})
+        last_day = days.groupby("ip")["d"].transform("max")
+        last_esc = days[days["esc"]].groupby("ip")["d"].max()
+        later_return = (days["d"] < last_day).to_numpy()
+        later_escalate = (days["d"] < days["ip"].map(last_esc).fillna("")).to_numpy() & ~talk
     out = {}
     for cluster in sorted(set(labels)):
         m = labels == cluster
@@ -162,12 +173,28 @@ def cluster_profiles(frame, labels):
         p["members"] = int(m.sum())
         p["distinct_ips"] = int(sub["source_ip"].nunique()) if "source_ip" in sub else None
         p["share_mcp"] = round(float((sub["f_mcp_sessions"].fillna(0) > 0).mean()), 4)
+        ttl = sub["f_mean_src_ttl"].astype(float).fillna(0)
+        p["share_low_ttl"] = round(float(((ttl > 0) & (ttl < 80)).mean()), 4)
+        p["share_high_ttl"] = round(float((ttl >= 100).mean()), 4)
+        p["share_returning"] = round(float(later_return[m].mean()), 4)
+        p["share_later_escalating"] = round(float(later_escalate[m].mean()), 4)
         for name, col, n in (("network_types", "ctx_network_type", 3), ("top_countries", "ctx_country_code", 3),
                              ("top_network_owners", "ctx_org", 5)):
             if col in sub:
                 p[name] = {str(k): int(v) for k, v in sub[col].fillna("?").value_counts().head(n).items()}
         p["eval_share_gn_benign"] = round(float((gn[m] == "benign").mean()), 4)
         p["eval_share_gn_bad"] = round(float(gn[m].isin(["malicious", "suspicious"]).mean()), 4)
+        # A few example members (no IP addresses) so the namer can see the
+        # spread behind the averages.
+        ex_cols = ["f_sessions", "f_distinct_dst_ports", "f_share_telnet", "f_share_ssh", "f_share_database",
+                   "f_share_port_443", "f_share_other_ports", "f_share_udp", "f_share_icmp", "f_mean_src_ttl",
+                   "f_http_sessions", "f_mcp_sessions", "ctx_network_type", "ctx_org", "ctx_country_code"]
+        sample = sub.sample(min(5, len(sub)), random_state=7)
+        p["examples"] = [
+            {c: (round(float(v), 2) if isinstance(v, (int, float, np.floating, np.integer)) else str(v))
+             for c, v in row.items() if c in ex_cols}
+            for row in sample[[c for c in ex_cols if c in sample]].to_dict("records")
+        ]
         p["rule_hint"], p["rule_threat"] = rule_hint(p)
         out[cluster] = p
     return out
