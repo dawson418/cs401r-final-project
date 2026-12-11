@@ -71,3 +71,8 @@ output "next_steps" {
       7. make verify
   EOT
 }
+
+output "feature_group_name" {
+  description = "Name of the SageMaker Feature Store group for per-IP-per-day features"
+  value       = module.feature_store.feature_group_name
+}

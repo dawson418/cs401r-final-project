@@ -56,6 +56,9 @@ The following was confirmed from the code and live AWS/GreyNoise checks on Decem
 - MCP-only Glue ETL job, crawler, Glue Data Catalog database/table, and Athena validation
 - Optional Budget module and operational Make/script helpers
 - Architecture diagram, README, and runbook for the implemented data path
+- Exploratory analysis of the curated table (results in `docs/04_ml_experiment_log.md`)
+- Feature set v1: `swarmwatch_dev.ip_daily_features`, one row per source IP per UTC day, built by `make build-features` from `src/features/ip_daily_features.sql`
+- SageMaker Feature Store group `swarmwatch-dev-ip-daily` (Terraform module `feature_store`, online and offline stores), loaded by `make load-feature-store`
 
 ## Course requirements still to satisfy
 
@@ -65,8 +68,7 @@ The course deck requires an end-to-end system through model monitoring. The fina
 
 Do not claim any of these are implemented:
 
-- Exploratory data analysis or a finalized feature schema
-- ML-ready feature table or SageMaker Feature Store/vector store
+- A session-level feature slice for the sessions that carried data, or payload embeddings/vector store
 - Supervised classifier, anomaly detector, clustering model, embeddings, or model comparison
 - Final attack taxonomy, training labels, or ground-truth dataset
 - SageMaker training/evaluation Pipeline
@@ -78,15 +80,21 @@ Do not claim any of these are implemented:
 - Scheduled or incremental curation; the current Glue clean-table build is an on-demand full rebuild
 - Final scaling analysis, pricing estimate, presentation, video, or abstract
 
+## ML decisions made (December 10, 2026)
+
+- Start unsupervised: clustering for campaigns plus anomaly scores, served through a threat-scoring API, with new-cluster alerts as monitoring. Build to the class-lab standard.
+- Main unit of analysis: one source IP per UTC day.
+- Sensor identity is excluded from features; GreyNoise classification/tags (`gn_*`) are evaluation-only, and context columns (`ctx_*`) are not model inputs by default.
+- `docs/04_ml_experiment_log.md` is the plain-English, teammate-facing history: record only real decisions, experiments, and results.
+
 ## Open decisions — ask before assuming
 
-- Exact ML unit of analysis: individual session, source-IP time window, campaign, or a combination
+- Whether to add a session-level unit alongside the decided source-IP-per-day unit
 - What counts as an attack “type” and the target taxonomy
 - Whether available GreyNoise fields provide usable supervised labels, and how weak labels should be interpreted
 - Which supervised and unsupervised algorithms to implement and how to compare them
 - Evaluation metrics, temporal split design, baselines, and manual-review protocol
 - Feature choices, especially how to handle raw payload text, credentials, high-cardinality fingerprints, and attacker identifiers
-- Whether sensor identity should be excluded from model inputs to prevent the model from learning deployment-specific shortcuts
 - Retraining/curation schedule and whether to replace the full rebuild with incremental processing
 - Serving architecture, UI framework, and which “beyond class” capability the team will present
 - Team ownership outside Dawson's data-pipeline role
@@ -116,5 +124,6 @@ Everything normally runs through the Docker toolbox, although local verification
 - Never commit `.env`, `terraform.tfvars`, `.secrets/`, Terraform state/plan files, private keys, API keys, raw sessions, payloads, attacker credentials, or unsanitized samples.
 - Keep S3 private with Block Public Access and encryption.
 - Terraform modules use `var.project` / `var.environment`; variables require descriptions; `terraform fmt` and validation must pass.
+- The team's real `terraform.tfvars` is not in Git. Running a plain `terraform plan/apply` without it falls back to defaults (`sensor_count = 1`, ingest disabled) and would destroy the Boring Catfish sensor and change ingest. Without the real tfvars, use only `-target` for the specific new resources and inspect the plan first.
 - Avoid destructive EC2/EIP changes without explicit approval. The sensor resources currently use `count`; reducing `sensor_count` from two to one would destroy index 1 (the Boring Catfish MCP host) rather than necessarily removing the intended sensor.
 - Prefer small, verifiable changes. State clearly whether a claim is user-confirmed, observed live, implemented in code, proposed, or still unknown.

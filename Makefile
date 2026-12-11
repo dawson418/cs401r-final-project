@@ -12,7 +12,7 @@ TF       = terraform -chdir=$(ENV_DIR)
 
 .DEFAULT_GOAL := help
 .PHONY: help env build shell bootstrap init lock fmt validate plan apply up outputs next-steps \
-        install-sensor ssh-sensor set-key probe enable-ingest verify catch-up-ingest build-clean-table test secrets-check destroy
+        install-sensor ssh-sensor set-key probe enable-ingest verify catch-up-ingest build-clean-table build-features load-feature-store test secrets-check destroy
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -80,6 +80,12 @@ catch-up-ingest: env ## Advance the ingest watermark through bounded API windows
 
 build-clean-table: env ## Build and verify the deduplicated MCP-only Parquet table
 	$(TOOLS) bash scripts/build-clean-table.sh
+
+build-features: env ## Rebuild and validate the per-IP-per-day feature table (Athena CTAS)
+	$(TOOLS) bash scripts/build-ip-daily-features.sh
+
+load-feature-store: env ## Load the per-IP-per-day features into SageMaker Feature Store
+	$(TOOLS) python3 src/features/load_feature_store.py $(ARGS)
 
 test: env ## Unit tests
 	$(TOOLS) python3 -m pytest -q

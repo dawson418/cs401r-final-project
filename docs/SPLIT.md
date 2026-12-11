@@ -1,0 +1,265 @@
+# SwarmWatch: Project Plan and Work Split
+
+Status: agreed plan as of December 11, 2026. This document gives the overall plan, then splits the work between Hayden (ML) and Dawson (data, enforcement, and demo system). It is written to be read by a teammate *and* handed to an AI coding agent as context, so it states what is decided, what is already live, and the constraints that matter.
+
+Read with: `CLAUDE.md` (source-of-truth rules), `docs/04_ml_experiment_log.md` (what the ML work found and decided), `docs/02_architecture_and_ml_plan.md` (architecture and status), `docs/01_requirements.md` (course requirements).
+
+---
+
+## 1. What we are building
+
+**One sentence:** SwarmWatch learns what attackers do from real MCP honeypots, then automatically detects and responds to attackers going after an MCP server, and shows that the responses work.
+
+**Why it matters:** security teams can't read millions of honeypot hits. SwarmWatch turns them into a short list of named attacker groups, decides automatically what to do about each one (allow, slow down, block, or alert a human), and stops MCP attackers at the reconnaissance stage, before they reach the actual attack.
+
+**The ML is the main focus.** The ML makes every decision. Everything else either enforces those decisions or acts as a small backstop.
+
+### How it works: two loops
+
+```text
+LEARNING LOOP (daily, offline)
+GreyNoise honeypots -> S3 -> curated table -> per-IP-per-day features -> Feature Store
+   -> cluster attackers (two stages) -> AI names each cluster -> evaluate -> register model
+
+PROTECTION LOOP (real time)
+Request to our demo MCP server -> API Gateway -> check blocklist -> score the IP with the model
+   -> decision (group, confidence, action, reasons) -> enforce (allow / slow down / block / alert)
+   -> log the outcome -> dashboard
+```
+
+**The key idea:** nobody has a legitimate reason to touch a honeypot. Anyone seen probing it is suspicious, so what the honeypot learns becomes intelligence that protects a real MCP server. Legitimate, authenticated clients of the real server are never blocked.
+
+---
+
+## 2. What we found in the data (summary)
+
+Full details are in `docs/04_ml_experiment_log.md`. Data covers November 12 to December 5, 2026.
+
+- About 1.85 million honeypot sessions from about 46,700 IPs in 148 countries.
+- About **96% is bare port scanning**: TCP SYN probes that never connect.
+- **MCP-specific activity is real but small.** 535 sessions from 234 IPs probed MCP endpoints (`/mcp`, `/api/mcp`, `/sse`, `/messages/`):
+  - about 100 sent `initialize`
+  - 12 sent `tools/list`
+  - **none called a tool**
+
+  Attackers are **mapping MCP servers, not exploiting them yet.**
+- 74% of MCP probing came from a known research scanner (Infrawatch); the rest came from unknown or suspicious networks.
+- GreyNoise could not classify 82% of traffic. There are no ready-made labels, which is why we start unsupervised.
+- After the first week, **85–99% of each day's traffic comes from IPs already seen on an earlier day**, so responding to what we learned yesterday covers most of today.
+- One burst (November 17–23): about 1.09M port-443 probes from about 17,700 IPs, mostly unidentified by GreyNoise.
+
+---
+
+## 3. Decisions made
+
+| Topic | Decision |
+|---|---|
+| Learning approach | **Unsupervised first:** cluster attackers, then name (classify) the clusters. A supervised classifier trained on cluster labels plus analyst corrections is the stretch goal. |
+| Unit of analysis | **One source IP per UTC day.** |
+| Clustering | **Two stages.** Stage 1 clusters all IP-days (separates kinds of scanning). Stage 2 clusters only IP-days that sent data or web requests, so rare MCP probing (about 28% of web-request IP-days) can form its own groups. Default algorithm: k-means; HDBSCAN is tested as a comparison. |
+| Unusualness | Isolation Forest score, as a percentile. **Unusual is not the same as malicious:** high unusualness alone goes to a human, it does not auto-block. |
+| Naming clusters | **An AI summary** (Claude Haiku on Amazon Bedrock) reads each cluster's profile and writes a name and explanation, picking from our attacker types or proposing a new one. It is checked against GreyNoise's known scanners. |
+| Responses | **Tiered automation.** Low-risk actions are automatic. **High-confidence malicious is auto-blocked.** Uncertain or high-impact cases go to a human. Blocks expire (default 24h). An allowlist covers research scanners and our own IPs. |
+| MCP attack demo | Stop the attacker **at reconnaissance**. Stages 1–2 of the staged attack replay real recon captured by the honeypot; the later exploit attempt is simulated and is refused because the attacker is already blocked. **We only ever attack our own demo server**, never the GreyNoise honeypot or anyone else. |
+| Gap: attackers who skip recon | Covered by **non-ML backstops**: the demo MCP server requires authentication, its tools are built safely, and a simple payload check sits at the gateway. Backstop catches are logged as labeled examples for the ML. |
+| Quality bar | "Solid, not basic." See section 7 for what is in and out of scope. |
+| Features | Sensor identity is excluded. GreyNoise classification/tags (`gn_*`) are **evaluation only**, never inputs. Context (`ctx_*`) is not an input by default. |
+
+---
+
+## 4. What already exists (live in AWS, `us-east-2`)
+
+| Piece | Where |
+|---|---|
+| 2 GreyNoise sensors, ingest Lambda every 15 min, raw S3 | Dawson's pipeline (see `docs/RUNBOOK.md`) |
+| Curated table `swarmwatch_dev.mcp_sessions` | Glue job, on-demand rebuild: `make build-clean-table` |
+| Feature table `swarmwatch_dev.ip_daily_features` (about 262K rows, 40 columns) | `src/features/ip_daily_features.sql`, rebuild: `make build-features` |
+| SageMaker Feature Store group `swarmwatch-dev-ip-daily` (online + offline) | Terraform module `infrastructure/modules/feature_store`; load: `make load-feature-store` |
+| IAM roles DataEngineer, MLEngineer (now with Feature Store permissions), ModelMonitor | `infrastructure/modules/iam` |
+| Idle SageMaker domain | `infrastructure/modules/sagemaker` |
+
+### Constraints an agent must know
+
+- **Terraform danger:** the team's real `terraform.tfvars` is not in Git. A plain `terraform plan/apply` without it falls back to defaults (`sensor_count = 1`, ingest off) and **would destroy the Boring Catfish sensor** and change ingest. Without the real tfvars, only ever use `-target` on the new resources, and read the plan before applying.
+- **Region lock:** the account is restricted to `us-east-2`.
+- **Budget:** the account is on the AWS **Free plan with about $160 of credit left**. Using it up gets the account closed unless upgraded. Current burn is about $1.34/day, mostly EC2 sensors. Rules:
+  - no always-on endpoints (use **serverless**)
+  - shut down Studio notebooks after use
+  - keep the NAT gateway off
+  - run Model Monitor daily, not hourly
+- **SageMaker quotas:**
+  - **Training jobs:** only GPU types (for example `ml.g5.xlarge`, spot allowed). `ml.m5.large` training is 0.
+  - **Processing jobs:** `ml.t3.medium`, `ml.t3.large`, `ml.t3.xlarge` are allowed. Our sklearn training can run as a Processing job on `ml.t3.large`.
+  - **Endpoints:** serverless (up to 5), `ml.t2.medium` and `ml.m5.large` are allowed.
+- **Bedrock:** Claude Haiku (`us.anthropic.claude-haiku-4-5-20251001-v1:0`) and Amazon Nova Micro both work in this account (tested).
+- **Credentials:** if you sign in with `aws login`, Terraform and Python's boto3 can't read that login type directly. Add a profile that uses `credential_process = aws configure export-credentials --profile <your-profile> --region us-east-2 --format process` and point `AWS_PROFILE` at it.
+- **Never commit:** raw data, payloads, attacker IPs, credentials, `.env`, `terraform.tfvars`, `backend.tf`, state or plan files. Run `make secrets-check` before every push.
+
+---
+
+## 5. The work split
+
+**Hayden owns the ML (the "brain"). Dawson owns data, enforcement, and the demo system (the "body").** You can work in parallel as long as both sides honor the contract in section 6.
+
+### Hayden: ML
+
+| # | Task | Done when |
+|---|---|---|
+| H1 | Two-stage clustering + Isolation Forest unusualness score, trained on early days and tested on later days | Clusters are stable on the held-out week; results are in the ML log |
+| H2 | HDBSCAN comparison | A table comparing k-means and HDBSCAN on silhouette score, stability, and agreement with GreyNoise |
+| H3 | AI naming of clusters (Bedrock) | Every cluster has a name, an explanation, and an attacker type; spot-checked against GreyNoise |
+| H4 | Decision logic: group → action, confidence, auto-block threshold, reasons | Returns the section 6 decision for any IP |
+| H5 | SageMaker Pipeline: read Feature Store → train (Processing job, `ml.t3.large`) → evaluate → register | One command runs the pipeline end to end |
+| H6 | Model Registry with an approval rule: the new model is approved only if it beats the current one | Registry shows versions with their metrics |
+| H7 | Serverless model endpoint that returns the decision JSON | The endpoint answers for any IP or feature row |
+| H8 | Model monitoring: daily data drift + "new pattern" alert | A daily job writes a drift report and raises the alert on a test case |
+| H9 | Evaluation write-up + half-page model card | In `docs/` |
+
+### Dawson: data, enforcement, and demo system
+
+| # | Task | Done when |
+|---|---|---|
+| D1 | Rebuild the curated table (data stops at December 5); investigate why sensor 1 has only 18 MCP sessions | Fresh data through today; sensor 1 explained or fixed |
+| D2 | Daily schedule: curated rebuild → `make build-features` → `make load-feature-store` (or incremental) | Features refresh automatically each day |
+| D3 | Demo MCP server with safe fake tools (for example read-file, run-report), **with authentication**, and tools built safely (no shell, folder-restricted files, no internal-address fetches) | A real MCP client can connect, list tools, and call them |
+| D4 | API Gateway in front of the demo server, plus enforcement: on each request, check the blocklist (for example DynamoDB with expiry), call the scoring endpoint, apply allow / slow down / block, honor the allowlist | A blocked IP gets refused within seconds |
+| D5 | Payload-check backstop at the gateway (a few simple rules, or AWS WAF managed rules if the budget allows); log catches as labeled examples | Obvious command-injection, `../`, and internal-IP payloads are refused and logged |
+| D6 | Attack simulator and scenario test suite (section 8), replaying the real recon sequence | A results table of expected vs actual outcomes for each scenario |
+| D7 | Dashboard (four screens, section 9) | Shows decisions and impact live during the demo |
+| D8 | Cost estimate (AWS Pricing Calculator) and scaling write-up | In `docs/` |
+
+### Shared
+
+- Demo script and walkthrough (the staged attack plays out live on the dashboard)
+- Architecture diagram update
+- Presentation, 3–5 minute video, half-page abstract
+
+### Can start today
+
+- **Hayden:** H1, since the features are ready.
+- **Dawson:** D1 and D3, plus D4 against a **fake scoring endpoint** that returns the section 6 JSON.
+
+---
+
+## 6. The contract between the two halves
+
+The model endpoint (H7) takes an IP's feature row (or an IP, which it looks up in the Feature Store's online store) and returns exactly this shape. Dawson's enforcement (D4) and dashboard (D7) depend only on this.
+
+```json
+{
+  "ip": "203.0.113.7",
+  "attacker_group": "Unknown MCP reconnaissance",
+  "group_summary": "Probes MCP endpoints from cloud hosts, lists tools, never authenticates",
+  "attacker_type": "mcp_reconnaissance",
+  "confidence": 0.94,
+  "unusualness": 87.5,
+  "action": "block",
+  "notify": "mcp_owner",
+  "auto": true,
+  "reasons": ["probed MCP on 3 paths", "behaves like group s2-4"],
+  "model_version": "v3"
+}
+```
+
+- `action` is one of `allow`, `monitor`, `rate_limit`, `block`.
+- `notify` is one of `none`, `security_team_digest`, `mcp_owner`, `analyst_review`, `security_team_page`.
+- `auto` is `true` when the action should be enforced without a human. When it is `false`, the action waits in the dashboard's review queue for approval.
+- `attacker_type` is one of:
+  - `research_scanner`
+  - `background_noise`
+  - `mass_port_scanner`
+  - `broad_port_sweeper`
+  - `udp_icmp_prober`
+  - `web_scanner`
+  - `mcp_reconnaissance`
+  - `exploitation_attempt`
+  - `new_pattern`
+
+  The AI naming may add types; enforcement should treat unknown types as `analyst_review`.
+
+**Starting response playbook** (H4 refines it):
+
+| Attacker type | Action | Notify |
+|---|---|---|
+| research_scanner | allow | none |
+| background_noise | monitor | none |
+| mass_port_scanner | block | none |
+| broad_port_sweeper | block | none |
+| udp_icmp_prober | rate_limit | none |
+| web_scanner | rate_limit | security_team_digest |
+| mcp_reconnaissance (unknown source) | block if high confidence, else rate_limit | mcp_owner |
+| mcp_reconnaissance (known research scanner) | allow | mcp_owner ("your server is publicly visible") |
+| exploitation_attempt | block | security_team_page |
+| new_pattern / very unusual | monitor | analyst_review |
+
+---
+
+## 7. Scope: "solid, not basic"
+
+**In scope**
+- automated pipeline
+- registry with an approval rule
+- time-based evaluation and the scenario test suite
+- every decision explains itself
+- a confidence threshold for auto-block
+- expiring blocks and an allowlist
+- daily drift and new-pattern monitoring on the dashboard
+- Terraform, a few tests, and a short runbook
+
+**Light versions**
+- **Analyst feedback:** approve/undo buttons that save to a table; no retraining on it yet.
+- **Model card:** half a page.
+- **Rollback:** documented as "point the endpoint at the previous registered version."
+
+**Out of scope (future-work slide)**
+- shadow-mode model comparison
+- automatic drift-triggered retraining
+- full audit and compliance features
+- live A/B blocking across the two sensors
+- multiple environments
+
+**If time runs short, the must-haves are:**
+- H1, H3, H4, H7
+- D3, D4, D6
+- a simple D7
+
+---
+
+## 8. Scenario test suite (D6)
+
+| # | Scenario | Expected result | Stopped by |
+|---|---|---|---|
+| 1 | Probe (real recon replay: `initialize` → `notifications/initialized` → `tools/list` on `/sse`, `/mcp`, `/messages/`) then exploit, same IP | Blocked at reconnaissance; the exploit is refused | ML |
+| 2 | Probe from IP A, exploit from IP B with the same behavior and fingerprint | Blocked as the same group | ML |
+| 3 | Direct exploit, never seen before | Refused | Authentication or payload check |
+| 4 | Legitimate authenticated client | **Never blocked** | none |
+| 5 | Known research scanner | Allowed; owner notified | ML |
+| 6 | Unknown, very unusual behavior | Sent to a human | ML |
+
+Simulated exploit payloads come from documented MCP attack classes: command injection through tool arguments, path traversal through a file tool, and SSRF to the cloud metadata address through a fetch tool. Recon replay copies the real sequences, ports (9001/9002/9009) and paths seen on the honeypot. Never send simulated attacks at the GreyNoise sensors; it would contaminate the real data.
+
+---
+
+## 9. Dashboard (D7)
+
+1. **Overview:** traffic today, number of attacker groups, blocks made, attacks stopped.
+2. **Attacker groups:** each cluster with its AI summary, size, typical behavior, and response.
+3. **Live response feed:** decisions as they happen, the human-review queue with approve/undo, and an IP lookup.
+4. **Impact:** success metrics over time (section 10).
+
+Suggested build: one small web page backed by API Gateway + Lambda (serverless, pennies). It reads decisions and enforcement logs.
+
+---
+
+## 10. Success metrics
+
+| Metric | How it's measured |
+|---|---|
+| Staged attack blocked within seconds | Simulator timestamps vs block time |
+| Next-day malicious traffic that our earlier "block" decisions would have stopped | Replay on real honeypot data, daily |
+| Harmless scanners wrongly blocked | GreyNoise benign tags as the reference |
+| New-pattern alert fires | Replay history: the November 17 burst should trigger it; plus a staged new behavior |
+| Analyst alerts reduced | Raw sessions vs alerts per day |
+| Scenario suite pass rate | Section 8 results table |
+
+Targets are set after the first model run. "Real time" means the protection loop (seconds). Honeypot learning is daily.

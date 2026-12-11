@@ -76,6 +76,17 @@ module "sagemaker" {
   execution_role_arn = module.iam.ml_engineer_role_arn
 }
 
+module "feature_store" {
+  source      = "../../modules/feature_store"
+  project     = var.project
+  environment = var.environment
+  bucket_name = module.storage.bucket_name
+  role_arn    = module.iam.ml_engineer_role_arn
+
+  # The role's offline-store permissions must exist before SageMaker validates them.
+  depends_on = [module.iam]
+}
+
 module "ingest" {
   source              = "../../modules/ingest"
   project             = var.project
