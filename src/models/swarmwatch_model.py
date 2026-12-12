@@ -2,8 +2,8 @@
 
 Pipeline (see docs/04_ml_experiment_log.md for why each piece exists):
 
-1. Inputs: feature set v2, one row per source IP per UTC day
-   (src/features/ip_daily_features_v2.sql). GreyNoise classifications/tags
+1. Inputs: feature set v3, one row per source IP per UTC day
+   (src/features/ip_daily_features_v3.sql). GreyNoise classifications/tags
    (gn_*) are never used for training or decisions, only by evaluate.py to
    grade results. Context (ctx_*) is shown to the AI namer as description only.
 2. Two-stage k-means (unsupervised). Stage 1 clusters bare scanners; stage 2
@@ -57,6 +57,17 @@ MODEL_FEATURES = [
     # how it looks
     "f_distinct_ja4t",
     "f_mean_src_ttl",
+    "f_tcp_window",
+    "f_tcp_mss",
+    "f_tcp_wscale",
+    "f_tcp_options",
+    "f_src_port_spread",
+    "f_share_low_src_port",
+    # who owns the network (AI-classified owner kind; see classify_owners.py)
+    "f_owner_research",
+    "f_owner_cloud",
+    "f_owner_isp",
+    "f_owner_business",
     # what it tried
     "f_http_sessions",
     "f_distinct_http_paths",
@@ -81,7 +92,9 @@ ATTACKER_TYPES = [
 THREAT_PLAYBOOK = {
     1: {"action": "allow",      "notify": "none"},
     2: {"action": "monitor",    "notify": "none"},
-    3: {"action": "rate_limit", "notify": "security_team_digest"},
+    # Threat 3 is watched, not slowed: on the validation week it held only 0.3%
+    # malicious traffic, so rate-limiting it mostly hurt harmless traffic.
+    3: {"action": "monitor",    "notify": "security_team_digest"},
     4: {"action": "block",      "notify": "security_team_digest"},
     5: {"action": "block",      "notify": "security_team_page"},
 }
@@ -100,6 +113,23 @@ DRIFT_MADS = 3.0
 DRIFT_MIN_PSI = 0.25
 
 PCT_GRID = np.linspace(0, 100, 201)
+
+
+OWNER_FEATURES = {
+    "f_owner_research": "research_scanner",
+    "f_owner_cloud": "cloud_hosting",
+    "f_owner_isp": "isp_telecom",
+    "f_owner_business": "business_education",
+}
+
+
+def with_owner_features(frame, owner_kinds):
+    """Add one-hot owner-kind columns from the AI owner map (unknown owners -> all 0)."""
+    kinds = frame["ctx_org"].map(owner_kinds).fillna("unknown") if "ctx_org" in frame else pd.Series("unknown", index=frame.index)
+    out = frame.copy()
+    for col, kind in OWNER_FEATURES.items():
+        out[col] = (kinds == kind).astype(float)
+    return out
 
 
 def prepare(frame):
@@ -188,6 +218,7 @@ def cluster_profiles(frame, labels):
         # spread behind the averages.
         ex_cols = ["f_sessions", "f_distinct_dst_ports", "f_share_telnet", "f_share_ssh", "f_share_database",
                    "f_share_port_443", "f_share_other_ports", "f_share_udp", "f_share_icmp", "f_mean_src_ttl",
+                   "f_tcp_window", "f_tcp_mss", "f_tcp_wscale", "f_tcp_options",
                    "f_http_sessions", "f_mcp_sessions", "ctx_network_type", "ctx_org", "ctx_country_code"]
         sample = sub.sample(min(5, len(sub)), random_state=7)
         p["examples"] = [
@@ -219,12 +250,14 @@ class SwarmWatchModel:
     anomaly_quantiles: list
     baseline_mix: dict
     drift_threshold: float
+    owner_kinds: dict = field(default_factory=dict)
     profiles: dict = field(default_factory=dict)
     names: dict = field(default_factory=dict)   # group -> name, summary, attacker_type, threat_level, source
     version: str = "dev"
     training_info: dict = field(default_factory=dict)
 
     def kmeans_labels(self, frame, z=None):
+        frame = with_owner_features(frame, self.owner_kinds)
         z = self.scaler.transform(prepare(frame)) if z is None else z
         talker = is_talker(frame)
         labels = np.empty(len(frame), dtype=object)
@@ -236,6 +269,7 @@ class SwarmWatchModel:
 
     def classify(self, frame):
         """Group, group probability (confidence), and unusualness percentile per row."""
+        frame = with_owner_features(frame, self.owner_kinds)
         z = self.scaler.transform(prepare(frame))
         talker = is_talker(frame)
         groups = np.empty(len(frame), dtype=object)
@@ -323,8 +357,10 @@ DEFAULT_K1 = (60,)
 DEFAULT_K2 = (30,)
 
 
-def train(frame, k1_values=DEFAULT_K1, k2_values=DEFAULT_K2, sample_size=20000, seed=7, version="dev"):
+def train(frame, k1_values=DEFAULT_K1, k2_values=DEFAULT_K2, sample_size=20000, seed=7, version="dev", owner_kinds=None):
     """Fit clustering, the cluster-label classifier, and the unusualness model. Naming is separate."""
+    owner_kinds = owner_kinds or {}
+    frame = with_owner_features(frame, owner_kinds)
     scaler = StandardScaler().fit(prepare(frame))
     z = scaler.transform(prepare(frame))
     talker = is_talker(frame)
@@ -363,7 +399,7 @@ def train(frame, k1_values=DEFAULT_K1, k2_values=DEFAULT_K2, sample_size=20000, 
 
     model = SwarmWatchModel(
         scaler=scaler, stage1=stage1, stage2=stage2, classifier1=classifier1, classifier2=classifier2,
-        iforest=iforest, anomaly_quantiles=anomaly_q, baseline_mix=baseline_mix,
+        iforest=iforest, anomaly_quantiles=anomaly_q, baseline_mix=baseline_mix, owner_kinds=owner_kinds,
         drift_threshold=float(drift_threshold),
         profiles=cluster_profiles(frame, labels), version=version,
         training_info={

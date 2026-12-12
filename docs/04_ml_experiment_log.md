@@ -253,3 +253,54 @@ The model trained on November 12–24 (with Sonnet threat levels) was graded **o
 - These numbers almost exactly match the validation week (33% / 2.1% and 84% / 33%), so the results hold up on new data rather than being tuned to one week.
 
 **Which policy to use is still open.** Cautious meets the "at most 10% collateral" target; aggressive catches far more but slows a third of harmless traffic.
+
+## December 11, 2026: Feature set v3: reading the attacker's TCP fingerprint
+
+**Rule from here on:** the November 29–December 5 test week has been looked at once, so all further tuning uses the validation week (November 25–28). The next final grade will use fresh data collected after December 5.
+
+**What v3 adds:** the parts of each sender's TCP fingerprint (window size, maximum segment size, window scale, number of TCP options) and how it picks source ports. Scanning tools and botnets have characteristic values. A stripped-down mass scanner sends almost no TCP options; an infected device sends a full operating-system set.
+
+**Why it matters:** we measured the best any per-group policy could do on the validation week, if every group's threat rating were perfect:
+
+| Features | Malicious caught at ≤2% harmless affected | At ≤10% |
+|---|---|---|
+| v2 | 29% | 97% |
+| **v3** | **81%** | **99%** |
+
+The fingerprint details split the group where attackers and research scanners had looked identical. Whether we actually reach that ceiling depends on the AI rating the new, purer groups correctly.
+
+**v3 with Sonnet (validation week):** the threat-1 "harmless" bucket became very clean (10,454 IP-days, 0.3% malicious). But the main numbers barely moved. One group of single-probe scanners, mostly on Microsoft and Alibaba cloud servers (3 parts malicious to 1 harmless), was rated the same as a lookalike group on Akamai/Linode and Censys that is mostly harmless. Our behavior features were nearly identical between the two; the real difference was **who owns the network**, which the model couldn't see.
+
+## December 11, 2026: AI-classified network owners as features
+
+- Claude Haiku classified the 500 most common network owners (98.9% of traffic) as research scanner, cloud/hosting, ISP/telecom or business, using general knowledge. For example, Censys is a research scanner and Microsoft is a cloud provider. These are AI labels for *networks*, not GreyNoise labels.
+- Each IP-day now gets owner-kind features. One known miss: Hydra Communications, home of the Infrawatch research scanner, was classified as an ISP.
+- **Effect on the ceiling:** the best any per-group policy could do on the validation week rose from 81% to **87%** of malicious traffic caught at 2% harmless affected, and to 97% at 5%.
+
+**Owner features with Sonnet (validation week):** the malicious cloud group became very pure (481 malicious against 16 harmless IP-days). But Sonnet still rated it threat 3, and a prompt rule ("low-TTL scanning from non-research networks is at least 3") spread rate-limiting to 70% of harmless traffic.
+
+## December 11, 2026: Telling bots from research scanning tools by how they build packets
+
+Studying the validation week's mistakes showed what separates the attacker group from harmless lookalikes that share the same cloud providers:
+- **Harmless lookalikes** use purpose-built raw-packet scanning tools (ZMap/masscan style): a starting TTL around 190–243 and just 1 TCP option. That's typical of research and census scanners.
+- **The attacker group** sends through a normal operating system's network stack: a TTL around 51 and about 6 TCP options. That's typical of compromised or rented machines used as attack infrastructure.
+
+Simulated on the validation week, blocking Sonnet's threat 4–5 plus groups of "operating-system-stack bare scanners with no research owners" caught **85% of malicious traffic with only 2.6% of harmless traffic affected**. The ceiling is 87% at 2%.
+
+We wrote this into the AI judge's guidance as networking knowledge, so Sonnet still makes the call, and removed the rule that spread rate-limiting too widely.
+
+*Disclosure:* this pattern was found by examining validation-week errors, so a trustworthy final grade needs fresh data the model has never seen.
+
+**Result with Sonnet making the calls (validation week):** Sonnet followed the new guidance and rated the attacker cloud group threat 4.
+
+| Policy | Malicious caught | Harmless affected |
+|---|---|---|
+| **Block threat 4–5** | **85.3%** | **3.2%** |
+| Also rate-limit threat 3 | 86.4% | 24.5% |
+
+- Blocking threat 4–5 now meets both targets: at least 70% caught, at most 10% collateral.
+- Threat 3 now holds almost no malicious traffic (0.3%), so threat 3 changes from "rate-limit" to "monitor and include in the daily digest."
+- The threat-1 bucket (12,547 IP-days) is 0.2% malicious.
+- All 58 MCP-probing IP-days were blocked.
+
+**Progress across iterations** (block threat 4–5, validation week): 25% (Haiku) → 33% (Sonnet) → 33% (v3 features) → 33% (owner kinds) → **85%** (operating-system-stack versus raw-scanner guidance). Harmless affected stayed between 2% and 3% throughout.

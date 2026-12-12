@@ -55,6 +55,16 @@ FEATURE_MEANINGS = {
     "f_mean_bytes": "average bytes per connection",
     "f_distinct_protocol_sets": "different protocol combinations used",
     "f_distinct_ja4t": "different TCP client fingerprints",
+    "f_tcp_window": "typical TCP window size in the sender's SYN (tool/OS fingerprint; e.g. 1024 or 65535 are common for mass-scanning tools, 29200/64240 for stock Linux)",
+    "f_tcp_mss": "typical TCP maximum segment size (0 means the option was absent, typical of raw-packet scanners)",
+    "f_tcp_wscale": "typical TCP window-scale value (tool/OS fingerprint)",
+    "f_tcp_options": "typical number of TCP options in the SYN (1 or fewer suggests a stripped-down scanning tool; 5+ suggests a full OS network stack, e.g. an infected device)",
+    "f_src_port_spread": "spread (std dev) of source ports used",
+    "f_share_low_src_port": "share of connections from source ports below 32768",
+    "f_owner_research": "share of members whose network owner is a research/census scanning organization (AI-classified)",
+    "f_owner_cloud": "share of members on cloud/hosting/VPS networks (servers anyone can rent)",
+    "f_owner_isp": "share of members on consumer/business ISP or telecom networks (often infected home or IoT devices)",
+    "f_owner_business": "share of members on ordinary company, university or government networks",
     "f_http_sessions": "web (HTTP) requests per day",
     "f_distinct_http_paths": "different web paths requested",
     "f_mcp_sessions": "MCP protocol requests per day",
@@ -78,11 +88,13 @@ Threat level, from the point of view of someone running an MCP server:
 4 = high (targeted at services that get compromised, e.g. credential guessing, MCP probing by unknown parties)
 5 = critical (active exploitation or botnet propagation)
 Analyst rules (follow them; low engagement per IP does NOT lower the level, attackers spread work across many IPs):
-- Mostly telnet ports: 5 (botnet recruiting).
-- Mostly SSH, RDP, or database ports: 4 (credential guessing / service attack reconnaissance), at minimum.
-- Level 1 ONLY if recognizable research/census organizations make up most (over half) of the members, or average TTL is 100 or more. A few research organizations among the owners is not enough.
-- Bare scanning from senders with low TTLs (under 80, typical of Linux/IoT bots) whose owners are mostly NOT recognizable research organizations: 3 at minimum.
-- Probing of MCP endpoints by networks not recognizable as research scanners: 4.
+1. Mostly telnet ports: 5 (botnet recruiting).
+2. Mostly SSH, RDP, or database ports: 4 (credential guessing / service attack reconnaissance).
+3. Probing of MCP endpoints by networks that are not research organizations: 4.
+4. Purpose-built raw-packet scanning tools (average TTL 150 or more AND 1.5 or fewer TCP options, typical of ZMap/masscan-style research and census scanners), or members mostly on research-organization networks: 1.
+5. Bare scanning sent through a full operating-system network stack (average TTL under 100 AND 4 or more TCP options) from networks with no research organizations: 4. These are compromised or rented machines used as attack infrastructure.
+6. Mostly ping/UDP probing: 2.
+7. Anything else: use judgment between 2 and 3; do not default to 3.
 - Cloud and hosting providers (e.g. Microsoft, Amazon, Google Cloud, Alibaba, Tencent, DigitalOcean, OVH, Akamai/Linode, Hetzner) are NOT research organizations: attackers rent servers there. Research organizations are dedicated scanning projects such as Censys, Shodan, Palo Alto Cortex Xpanse, Shadowserver, Driftnet, Onyphe, BinaryEdge, Modat, Internet Census or university projects.
 Apply the first rule that matches, in the order listed, and say which one in threat_reason.
 
