@@ -1,6 +1,7 @@
-# SageMaker Feature Store feature group for feature set v1: one record per
-# source IP per UTC day. The column list mirrors src/features/ip_daily_features.sql;
-# change both together.
+# SageMaker Feature Store feature groups: one record per source IP per UTC day.
+# ip_daily mirrors feature set v1 (src/features/ip_daily_features.sql) and
+# ip_daily_v3 mirrors feature set v3 (src/features/ip_daily_features_v3.sql),
+# which the threat model trains on. Change each list together with its SQL.
 #
 # Offline store: Parquet in the existing private data bucket under
 # features/feature-store/, registered in the Glue catalog by SageMaker. Training
@@ -58,6 +59,28 @@ locals {
     "f_mean_packets",
     "f_mean_bytes",
   ]
+
+  # Feature set v3 = v1 plus port-family shares, source TTL, TCP fingerprint
+  # parts (JA4T window/MSS/scale/option count), and source-port spread.
+  v3_integral_features = concat(local.integral_features, [
+    "f_tcp_window",
+    "f_tcp_mss",
+    "f_tcp_wscale",
+    "f_tcp_options",
+  ])
+
+  v3_fractional_features = concat(local.fractional_features, [
+    "f_share_telnet",
+    "f_share_ssh",
+    "f_share_rdp",
+    "f_share_sip",
+    "f_share_database",
+    "f_share_mcp_ports",
+    "f_share_other_ports",
+    "f_mean_src_ttl",
+    "f_src_port_spread",
+    "f_share_low_src_port",
+  ])
 }
 
 resource "aws_sagemaker_feature_group" "ip_daily" {
@@ -105,5 +128,53 @@ resource "aws_sagemaker_feature_group" "ip_daily" {
 
   tags = {
     Name = local.feature_group_name
+  }
+}
+
+resource "aws_sagemaker_feature_group" "ip_daily_v3" {
+  feature_group_name             = "${local.feature_group_name}-v3"
+  record_identifier_feature_name = "ip_day_id"
+  event_time_feature_name        = "event_time"
+  role_arn                       = var.role_arn
+  description                    = "SwarmWatch feature set v3 (model inputs): honeypot activity per source IP per UTC day"
+
+  dynamic "feature_definition" {
+    for_each = local.string_features
+    content {
+      feature_name = feature_definition.value
+      feature_type = "String"
+    }
+  }
+
+  dynamic "feature_definition" {
+    for_each = local.v3_integral_features
+    content {
+      feature_name = feature_definition.value
+      feature_type = "Integral"
+    }
+  }
+
+  dynamic "feature_definition" {
+    for_each = local.v3_fractional_features
+    content {
+      feature_name = feature_definition.value
+      feature_type = "Fractional"
+    }
+  }
+
+  offline_store_config {
+    disable_glue_table_creation = false
+
+    s3_storage_config {
+      s3_uri = "s3://${var.bucket_name}/${var.offline_store_prefix}"
+    }
+  }
+
+  online_store_config {
+    enable_online_store = var.enable_online_store
+  }
+
+  tags = {
+    Name = "${local.feature_group_name}-v3"
   }
 }

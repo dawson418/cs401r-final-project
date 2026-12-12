@@ -304,3 +304,28 @@ We wrote this into the AI judge's guidance as networking knowledge, so Sonnet st
 - All 58 MCP-probing IP-days were blocked.
 
 **Progress across iterations** (block threat 4–5, validation week): 25% (Haiku) → 33% (Sonnet) → 33% (v3 features) → 33% (owner kinds) → **85%** (operating-system-stack versus raw-scanner guidance). Harmless affected stayed between 2% and 3% throughout.
+
+## December 11, 2026: Final grade on fresh data the model never saw
+
+Jack's curated table was rebuilt to include sessions through December 11. We graded the fingerprint-guidance model **once**, unchanged, on December 6–11: 54,991 IP-days that did not exist when the model was built or tuned.
+
+| Policy: block threat 4–5 | Malicious caught | Harmless affected |
+|---|---|---|
+| Validation week (used for tuning) | 85.3% | 3.2% |
+| **Fresh days, Dec 6–11** | **82.3%** | **2.7%** |
+
+- Both targets are met on unseen data: at least 70% caught and at most 10% collateral. The drop from validation is small, so the fingerprint guidance generalized; it wasn't fit to the validation week.
+- The classifier agreed with the clustering on 96.7% of fresh rows, down from about 99.5% in training, as new traffic lands nearer group boundaries.
+- All 57 MCP-probing IP-days were blocked.
+- Threat 1 (24,929 IP-days) was 0.3% malicious, and threat 3 was 0.4% malicious, so the threat-3 "monitor only" choice held up.
+
+**Against GreyNoise's own verdicts on the fresh days:**
+
+| GreyNoise said | Our threat 4–5 | Our threat 1 |
+|---|---|---|
+| malicious (111) | 96% | 4% |
+| suspicious (2,845) | 82% | 2% |
+| benign (26,948) | 3% | 70% |
+| no verdict (25,087) | 39% | 24% |
+
+Nearly half the fresh traffic had no GreyNoise verdict; the model still assigns every one of those a group, a threat level and an action.
