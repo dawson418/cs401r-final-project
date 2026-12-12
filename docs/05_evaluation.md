@@ -84,7 +84,7 @@ The model gives every IP-day a group, a named attacker type, a threat level and 
 
 Each pipeline run trains a challenger and grades it on the validation days. It also grades the current approved model (the champion) on the same days. The challenger is registered only if it:
 - meets both targets, and
-- scores at least as well as the champion (malicious caught minus harmless blocked).
+- beats the champion's score (malicious caught minus harmless blocked) by at least 0.01. Smaller wins are within run-to-run noise, so the champion keeps serving.
 
 | Run | Malicious caught | Harmless blocked | Score | Result |
 |---|---|---|---|---|

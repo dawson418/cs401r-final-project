@@ -3,7 +3,8 @@
 Runs inside the SageMaker scikit-learn 1.4 container as the training step of
 the SwarmWatch pipeline (src/pipeline/run_pipeline.py). Inputs and outputs:
 
-  /opt/ml/processing/input/features   feature set v3 Parquet (event_date=... folders)
+  /opt/ml/processing/input/features   feature set v3: the Feature Store offline store
+                                      (default) or the plain Parquet (event_date=... folders)
   /opt/ml/processing/model            model.tar.gz (model.joblib + code/), sourcedir.tar.gz (serving code)
   /opt/ml/processing/evaluation       evaluation.json (validation-week grades)
 
@@ -11,7 +12,8 @@ Champion/challenger: the latest Approved model in the registry group (the
 champion) is loaded and graded on the same validation days. evaluation.json
 records both, and the pipeline registers the new model only if its score
 (share of malicious traffic blocked minus share of harmless traffic blocked)
-is at least the champion's. With no champion yet, the margin is reported as 1.
+beats the champion's by at least --min-margin (default 0.01; smaller gaps are
+run-to-run noise). With no champion yet, the margin is reported as 1.
 
 The container's own boto3 may predate the Bedrock Converse API, so it is
 upgraded at start (the job has internet access; no VPC is attached).
@@ -45,17 +47,38 @@ EVAL_DIR = "/opt/ml/processing/evaluation"
 SERVING_CODE = ["inference.py", "swarmwatch_model.py"]
 
 
+FS_METADATA = ["write_time", "api_invocation_time", "is_deleted"]
+
+
+def _read_one(path):
+    part = pd.read_parquet(path)
+    for piece in path.replace("\\", "/").split("/"):
+        if piece.startswith("event_date="):
+            part["event_date"] = piece.split("=", 1)[1]
+    return part
+
+
 def load_features(root):
-    frames = []
-    for path in glob.glob(os.path.join(root, "**", "*"), recursive=True):
-        if os.path.isdir(path) or os.path.getsize(path) == 0:
-            continue
-        part = pd.read_parquet(path)
-        for piece in path.replace("\\", "/").split("/"):
-            if piece.startswith("event_date="):
-                part["event_date"] = piece.split("=", 1)[1]
-        frames.append(part)
-    return pd.concat(frames, ignore_index=True)
+    """Read feature rows from either the Feature Store offline store or the
+    plain v3 Parquet folder, and return them in one fixed order.
+
+    The offline store keeps every write of a record plus delete markers, so
+    only the latest write of each ip_day_id is kept and deleted ones dropped.
+    Rows are sorted by ip_day_id because k-means depends on row order: the
+    same data in a different file order gave differently numbered, slightly
+    different groups between pipeline runs.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+    paths = sorted(p for p in glob.glob(os.path.join(root, "**", "*"), recursive=True)
+                   if os.path.isfile(p) and os.path.getsize(p) > 0)
+    with ThreadPoolExecutor(16) as pool:
+        df = pd.concat(list(pool.map(_read_one, paths)), ignore_index=True)
+    if "api_invocation_time" in df.columns:
+        df = (df.sort_values(["ip_day_id", "api_invocation_time"])
+                .drop_duplicates("ip_day_id", keep="last"))
+        df = df[~df["is_deleted"].astype(bool)].drop(columns=FS_METADATA)
+    df["event_date"] = df["event_date"].astype(str)
+    return df.sort_values("ip_day_id").reset_index(drop=True)
 
 
 def score(metrics):
@@ -103,6 +126,7 @@ def main():
     ap.add_argument("--version", default="dev")
     ap.add_argument("--region", default="us-east-2")
     ap.add_argument("--model-package-group", default="swarmwatch-dev-threat-model")
+    ap.add_argument("--min-margin", type=float, default=0.01)
     args = ap.parse_args()
 
     df = load_features(FEATURES_DIR)
@@ -129,7 +153,7 @@ def main():
         "metrics": {k: v for k, v in metrics.items() if not isinstance(v, dict)},
         "by_threat_level": {str(k): v for k, v in metrics["by_threat_level"].items()},
         "comparison": {"challenger_score": challenger_score, "champion": champion, "score_margin": margin,
-                       "beats_champion": margin >= 0},
+                       "required_margin": args.min_margin, "beats_champion": margin >= args.min_margin},
     }
     os.makedirs(EVAL_DIR, exist_ok=True)
     json.dump(report, open(os.path.join(EVAL_DIR, "evaluation.json"), "w"), indent=1, default=float)

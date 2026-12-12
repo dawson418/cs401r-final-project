@@ -44,10 +44,10 @@ All MCP-probing IP-days were blocked. For comparison, blocking the same volume a
 - **Grader bias.** GreyNoise's verdicts are themselves imperfect, and 46% of traffic has no verdict at all, so those IP-days are ungraded.
 - **Thin MCP data.** There are few real MCP attacks: 57 MCP-probing IP-days in the test window and no `tools/call` attempts.
 - **Spoofable signals.** Source IPs and packet fingerprints can be spoofed or rented. A determined attacker who mimics a research scanner's packets could be allowed through.
-- **Run-to-run variation.** AI ratings vary slightly between training runs, which is why a new version must beat the current one before it is approved.
+- **Run-to-run variation.** The groups are now identical between runs on the same data, but the AI's threat ratings still vary slightly, which is why a new version must beat the current one by a clear margin before it is approved.
 - **Fixed groups.** The groups are fixed until the next retrain, so a brand-new campaign is forced into the nearest existing group. The daily drift monitor exists to catch that.
 
 **Monitoring and versions.**
 - **Daily monitor.** A Lambda function scores the previous day through the endpoint and compares its group mix with the previous 7 days. It alarms on new patterns and on harmless traffic blocked above 10%.
-- **Registry.** Versions live in the registry group `swarmwatch-dev-threat-model`. A new version is approved only if it clears both targets and scores at least as well as the current version on the same validation days.
+- **Registry.** Versions live in the registry group `swarmwatch-dev-threat-model`. A new version is approved only if it clears both targets and beats the current version's score by at least 0.01 on the same validation days.
 - **Rollback.** Run `src/pipeline/deploy_endpoint.py` against an earlier approved version.

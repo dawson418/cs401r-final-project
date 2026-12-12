@@ -114,12 +114,13 @@ Use AWS credentials for the SwarmWatch account (us-east-2). The order matters: e
 make build-clean-table                                   # curated table (section 5)
 FEATURE_VERSION=v3 make build-features                   # swarmwatch_dev.ip_daily_features_v3
 make load-feature-store ARGS="--version v3"              # online/offline group swarmwatch-dev-ip-daily-v3
-python src/pipeline/run_pipeline.py --version v4         # train -> grade -> register if it beats the champion
+python src/pipeline/run_pipeline.py --version v5         # read the Feature Store -> train -> grade -> register if it beats the champion
 python src/pipeline/deploy_endpoint.py --smoke           # serve the latest approved version, send a test request
 ```
 
 - **Pipeline:** `swarmwatch-dev-threat-model` runs on an `ml.t3.large` Processing job (about 15 minutes) and calls Bedrock (Claude Sonnet 4.6) to name the groups.
-  - A run "fails" on purpose when the new model misses the targets or doesn't beat the current approved model. The failure message says so, and the old model keeps serving.
+  - It reads its training rows from the `swarmwatch-dev-ip-daily-v3` Feature Store group's offline store (`--source parquet` reads `features/ip_daily_v3/` instead). Load the Feature Store before running it.
+  - A run "fails" on purpose when the new model misses the targets or doesn't beat the current approved model by at least 0.01 (pipeline parameter `MinScoreMargin`). The failure message says so, and the old model keeps serving.
 - **Rollback:** `python src/pipeline/deploy_endpoint.py --package-version 2`.
 - **Endpoint:** `swarmwatch-dev-threat` is serverless, so it costs only per request.
   - `deploy_endpoint.py --delete` removes it.

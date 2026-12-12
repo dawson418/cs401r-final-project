@@ -393,6 +393,29 @@ It now runs every morning as a Lambda function: it scores the previous day throu
 ## December 12, 2026: Champion versus challenger in the registry, and IP lookups
 
 - **Registry rule.** A new model is registered only if it meets both targets **and** scores at least as well as the current approved model (malicious caught minus harmless blocked), graded on the same validation days inside the pipeline.
-- **First test of the rule.** Run v3 caught 84.5% with 4.0% harmless blocked, a score of 0.805. The version-2 champion scored 0.810, so v3 was rejected and version 2 kept serving. The runs differ only through small variation in the AI's threat ratings.
+- **First test of the rule.** Run v3 caught 84.5% with 4.0% harmless blocked, a score of 0.805. The version-2 champion scored 0.810, so v3 was rejected and version 2 kept serving. (We later found the runs differed in both the groups and the AI's threat ratings; see the next entry.)
 - **Serving code is now separate from the model.** The deploy step packages the endpoint's handler from the repository and runs it with whichever approved model is selected. A serving fix no longer waits for a retrain that has to win.
 - **IP lookups.** The endpoint also accepts just an IP (optionally with a date) and fetches that IP's row from the v3 online Feature Store. In a check of 20 real IPs from December 11, all 20 were found and got the same group and action as sending their full rows. An IP with no traffic in the last 7 days gets `found: false` and "allow".
+
+## December 12, 2026: Why the served model blocks more harmless traffic, and a steadier pipeline
+
+**The gap.** On the unseen days (December 6–11), the served version 2 blocks 4.3% of harmless traffic, but our earlier local model (exp17) blocked only 2.7%. Both catch about 82% of malicious traffic. Graded on the same days with the same code:
+
+| Model | Malicious caught | Harmless blocked |
+|---|---|---|
+| exp17 (local) | 82.3% | 2.7% |
+| Registry version 1 | 82.1% | 7.3% |
+| Registry version 2 (serving) | 82.4% | 4.3% |
+
+**The cause.** All three were trained on the same 194,713 rows with the same settings. Two things differed:
+- **The groups.** k-means depends on the order of the rows, and the pipeline read its files in a different order each run, so each run's groups came out slightly different and numbered differently (agreement between runs: ARI 0.92–0.94).
+- **The AI's ratings of those groups.** For example, the group exp17's AI named "Shadowserver Random Port Census Scan" and rated 1 (allow) has a counterpart in version 2 named "Cloud-Hosted Random Port SYN Sweeper" and rated 4 (block). That one group accounts for most of version 2's extra harmless blocks.
+
+There's no bug; this is run-to-run variation. The pipeline changes below make it smaller and stop it from swapping models on noise.
+
+**Changes:**
+- **Same groups every run.** The training step now sorts the rows before clustering. Training twice on the same data, once from each source, gave the same group for every row.
+- **The pipeline reads the Feature Store.** Training rows now come from the v3 Feature Store group's offline store, as planned, instead of the plain Parquet. The two sources held identical values for all 319,638 rows.
+- **A clear win is required.** A new model must now beat the approved one by at least 0.01 (one percentage point of malicious-caught minus harmless-blocked). Differences smaller than that are within run-to-run variation.
+
+**First run under these changes (v4).** It caught 84.4% with 4.1% harmless blocked on the validation days. Its score was 0.803 against version 2's 0.810, so it was rejected and version 2 keeps serving. The remaining difference between runs comes from the AI's ratings.

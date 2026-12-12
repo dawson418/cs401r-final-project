@@ -116,7 +116,6 @@ Full details are in `docs/04_ml_experiment_log.md`. Data covers November 12 to D
 | H9 | Evaluation write-up + half-page model card | In `docs/` |
 
 **Status (December 12, 2026): H1–H9 are built and running.** Results: `docs/05_evaluation.md`. Model card: `docs/06_model_card.md`. How to run it: `docs/RUNBOOK.md` section 10. Differences from the plan above:
-- H5 trains from the v3 feature Parquet in S3 (the same rows that are loaded into the Feature Store), not from the offline store.
 - H8 monitoring is a Lambda with CloudWatch alarms, not SageMaker Model Monitor.
 - H8 sees a new day only once D2 rebuilds the curated table and features daily.
 
@@ -151,6 +150,13 @@ Full details are in `docs/04_ml_experiment_log.md`. Data covers November 12 to D
 **Live now (December 11, 2026):** the serverless endpoint `swarmwatch-dev-threat` in us-east-2 returns this shape. Send `{"rows": [<feature row>, ...]}` with Content-Type `application/json`, where each row has the feature set v3 columns (`f_*`, `ctx_*`, `source_ip`) from `swarmwatch_dev.ip_daily_features_v3` or the `swarmwatch-dev-ip-daily-v3` Feature Store group. Missing features count as 0. You can also send just `{"ip": "<address>"}`, optionally with `"date": "YYYY-MM-DD"`: the endpoint looks up that IP's most recent row (last 7 days) in the online Feature Store. An IP with no traffic comes back with `"found": false` and `"action": "allow"`. Up to 1,000 rows per call takes about 0.4 s. The first call after the endpoint has been idle can take longer (cold start), so retry once.
 
 The model endpoint (H7) takes an IP's feature row (or an IP, which it looks up in the Feature Store's online store) and returns exactly this shape. Dawson's enforcement (D4) and dashboard (D7) depend only on this.
+
+**Calling it from the gateway (D4), so requests stay fast:**
+
+- **Cache each decision.** An IP's decision only changes when its features are rebuilt (once a day after D2), so store each decision in the blocklist table (for example DynamoDB, key = IP, with a 24-hour expiry) and call the endpoint only when the IP is not in the table. Most requests then never wait on the model.
+- **Don't make a request wait on a slow call.** The serverless endpoint shuts down when idle, and its first call can take several seconds. If scoring takes more than about 2 seconds, let the request through as `monitor`, finish scoring in the background, and enforce from the cache on the next request.
+- **Warm it up before the demo:** `python src/pipeline/deploy_endpoint.py --smoke-only` about a minute before going live. Always-on capacity would avoid cold starts but costs money on our plan.
+- **The demo attacker's IP won't be in the Feature Store.** IP lookups only know IPs our GreyNoise sensors saw, as of the last rebuild, so a fresh demo IP comes back `"found": false` / `allow`. For live demo traffic, send a feature row built from that traffic (the `rows` form) rather than just the IP.
 
 ```json
 {
