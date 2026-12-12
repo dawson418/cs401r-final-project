@@ -115,6 +115,11 @@ Full details are in `docs/04_ml_experiment_log.md`. Data covers November 12 to D
 | H8 | Model monitoring: daily data drift + "new pattern" alert | A daily job writes a drift report and raises the alert on a test case |
 | H9 | Evaluation write-up + half-page model card | In `docs/` |
 
+**Status (December 12, 2026): H1–H9 are built and running.** Results: `docs/05_evaluation.md`. Model card: `docs/06_model_card.md`. How to run it: `docs/RUNBOOK.md` section 10. Differences from the plan above:
+- H5 trains from the v3 feature Parquet in S3 (the same rows that are loaded into the Feature Store), not from the offline store.
+- H8 monitoring is a Lambda with CloudWatch alarms, not SageMaker Model Monitor.
+- H8 sees a new day only once D2 rebuilds the curated table and features daily.
+
 ### Dawson: data, enforcement, and demo system
 
 | # | Task | Done when |
@@ -143,7 +148,7 @@ Full details are in `docs/04_ml_experiment_log.md`. Data covers November 12 to D
 
 ## 6. The contract between the two halves
 
-**Live now (December 11, 2026):** the serverless endpoint `swarmwatch-dev-threat` in us-east-2 returns this shape. Send `{"rows": [<feature row>, ...]}` with Content-Type `application/json`, where each row has the feature set v3 columns (`f_*`, `ctx_*`, `source_ip`) from `swarmwatch_dev.ip_daily_features_v3` or the `swarmwatch-dev-ip-daily-v3` Feature Store group. Missing features count as 0. IP-only lookups are not built yet, so pass the row. Up to 1,000 rows per call takes about 0.4 s.
+**Live now (December 11, 2026):** the serverless endpoint `swarmwatch-dev-threat` in us-east-2 returns this shape. Send `{"rows": [<feature row>, ...]}` with Content-Type `application/json`, where each row has the feature set v3 columns (`f_*`, `ctx_*`, `source_ip`) from `swarmwatch_dev.ip_daily_features_v3` or the `swarmwatch-dev-ip-daily-v3` Feature Store group. Missing features count as 0. You can also send just `{"ip": "<address>"}`, optionally with `"date": "YYYY-MM-DD"`: the endpoint looks up that IP's most recent row (last 7 days) in the online Feature Store. An IP with no traffic comes back with `"found": false` and `"action": "allow"`. Up to 1,000 rows per call takes about 0.4 s. The first call after the endpoint has been idle can take longer (cold start), so retry once.
 
 The model endpoint (H7) takes an IP's feature row (or an IP, which it looks up in the Feature Store's online store) and returns exactly this shape. Dawson's enforcement (D4) and dashboard (D7) depend only on this.
 

@@ -7,8 +7,10 @@ Steps:
                on the validation week. Outputs model.tar.gz and evaluation.json.
   2. Check   - Register only if blocking threat 4-5 catches at least
                MIN_BAD_BLOCKED of GreyNoise-malicious validation traffic while
-               blocking at most MAX_BENIGN_BLOCKED of harmless traffic.
-               Otherwise the pipeline fails on purpose.
+               blocking at most MAX_BENIGN_BLOCKED of harmless traffic, AND the
+               new model scores at least as well as the current approved model
+               (champion) on the same validation days. Otherwise the pipeline
+               fails on purpose and the champion keeps serving.
   3. Register- Model package in group swarmwatch-dev-threat-model, approved,
                with the evaluation report attached as model metrics.
 
@@ -83,7 +85,8 @@ def build(session):
                              destination=Join(on="/", values=[out_root, "evaluation"])),
         ],
         arguments=["--train-end", train_end, "--val-start", val_start, "--val-end", val_end,
-                   "--version", model_version, "--region", REGION],
+                   "--version", model_version, "--region", REGION,
+                   "--model-package-group", MODEL_PACKAGE_GROUP],
     )
     evaluation = PropertyFile(name="Evaluation", output_name="evaluation", path="evaluation.json")
     train_step = ProcessingStep(name="TrainNameEvaluate", step_args=train_args, property_files=[evaluation])
@@ -118,10 +121,14 @@ def build(session):
             ConditionLessThanOrEqualTo(
                 left=JsonGet(step_name=train_step.name, property_file=evaluation, json_path="metrics.benign_blocked"),
                 right=max_benign_blocked),
+            ConditionGreaterThanOrEqualTo(
+                left=JsonGet(step_name=train_step.name, property_file=evaluation,
+                             json_path="comparison.score_margin"),
+                right=0.0),
         ],
         if_steps=[register_step],
         else_steps=[FailStep(name="BelowQualityBar",
-                             error_message="Model did not meet the validation quality bar; not registered.")],
+                             error_message="Model missed the quality bar or did not beat the current approved model; not registered.")],
     )
     pipeline = Pipeline(
         name=PIPELINE_NAME,

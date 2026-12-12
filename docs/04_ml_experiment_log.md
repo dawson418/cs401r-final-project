@@ -343,3 +343,56 @@ Nearly half the fresh traffic had no GreyNoise verdict; the model still assigns 
   The two runs differ only in Sonnet's threat ratings, because the votes vary a little between runs. The quality bar is what keeps a weaker run out.
 - **Serving:** version 2 runs on the serverless endpoint `swarmwatch-dev-threat`, so we pay only per request. Graded through the live endpoint on the unseen December 6–11 days (54,991 IP-days in 55 calls, about 0.4 s per 1,000 rows), it **caught 82.4% of malicious traffic with 4.3% of harmless traffic blocked**. All MCP probers were blocked.
 - **Feature Store:** the v3 features (319,638 IP-days through December 12) are loaded into the group `swarmwatch-dev-ip-daily-v3`.
+
+## December 12, 2026: k-means versus HDBSCAN
+
+We compared our two-stage k-means (60 groups of bare scanners, 30 of "talkers") with two-stage HDBSCAN on the same features. Both were fit on the training days and judged on the validation week. Stability means: fit twice on different samples and measure how much the two groupings agree (adjusted Rand index; 1 = identical). "Best possible catch" means: if each group's block/allow call were perfect, how much malicious traffic could be blocked while keeping harmless blocks at 2% or less (GreyNoise as the grader).
+
+| Method | Groups | Left unassigned | Silhouette | Stability | Best possible catch |
+|---|---|---|---|---|---|
+| **k-means 60 + 30 (chosen)** | 85 | 0% | 0.53 | 0.75 | **89%** |
+| k-means 60 + 30, fit on a 20K sample | 83 | 0% | 0.52 | 0.94 | 86% |
+| HDBSCAN, minimum group size 100 | 62 | 18% | 0.58 | 0.90 | 73% |
+| HDBSCAN, minimum group size 30 | 198 | 17% | 0.65 | 0.81 | 70% |
+
+- HDBSCAN draws tighter groups (higher silhouette), but it labels about 1 in 6 IP-days as "noise" that belongs to no group. Those IP-days would get no group, no AI name and no threat level.
+- Its groups also separate attackers from harmless traffic less well: the best possible catch is 70–73%, against 89% for k-means.
+- We kept k-means.
+
+## December 12, 2026: Does the model beat simpler approaches?
+
+The same unseen days (December 6–11). Each simpler approach was allowed to block the same share of traffic where that applies.
+
+| Approach | Malicious caught | Harmless blocked |
+|---|---|---|
+| **SwarmWatch (groups + AI threat levels)** | **82.3%** | **2.7%** |
+| Random blocking, same volume | 23% | 23% |
+| Most unusual IP-days (Isolation Forest alone), same volume | 27% | 20% |
+| Block every bare SYN scanner | 83% | 84% |
+| Block bare SYN scanners with an operating-system TTL below 100 | 82% | 35% |
+
+The last row turns the TTL insight into a hand rule. It catches as much as the model, but it blocks 13 times more harmless traffic. Grouping, then having the AI judge each group, is what keeps the collateral low.
+
+## December 12, 2026: Daily monitoring redesigned
+
+The first drift check compared each day with the *average training day*. The training weeks alternate between quiet days and a huge campaign, so that average sits far from every real day. On the current model it **never fired**, not even on the November 17 burst.
+
+The new check compares each day's group mix with the **median of the previous 7 days**. A median means one burst day in the window can't make the next burst look normal. It reads the standard PSI bands: 0.25 or more is a shift, and 1.0 or more is a new campaign. It also names any group that suddenly tripled in size.
+
+Replayed over all 30 days:
+- Quiet weeks stayed at 0.01–0.09 (stable).
+- November 17 scored 4.4 and raised the new-pattern alert, naming the surging group (18% of that day's traffic).
+- The campaign shifting and ending (November 22–26) also alerted.
+- December 6–8 showed a mild shift (PSI 0.22–0.29) as traffic rose about 50%.
+
+It now runs every morning as a Lambda function: it scores the previous day through the live endpoint, writes a report to S3, and publishes CloudWatch metrics with two alarms (new pattern, and harmless traffic blocked above 10%). We backfilled it over all 30 days in AWS with the deployed version-2 model:
+- **November 17:** alerted, naming "Turkish Hosting HTTPS SYN Scanners" (5,310 IP-days, up from almost none).
+- **December 7–8:** also alerted. An ICMP-probing cloud group and a Google Cloud port-sweeping group each tripled to about 5% of the day's traffic: a smaller new pattern the earlier check would have missed.
+- **December 11 (a normal day):** PSI 0.025 (stable). The model blocked 24% of IP-days, including 81% of the ones GreyNoise calls bad and 4.1% of the ones it calls harmless.
+
+## December 12, 2026: Champion versus challenger in the registry, and IP lookups
+
+- **Registry rule.** A new model is registered only if it meets both targets **and** scores at least as well as the current approved model (malicious caught minus harmless blocked), graded on the same validation days inside the pipeline.
+- **First test of the rule.** Run v3 caught 84.5% with 4.0% harmless blocked, a score of 0.805. The version-2 champion scored 0.810, so v3 was rejected and version 2 kept serving. The runs differ only through small variation in the AI's threat ratings.
+- **Serving code is now separate from the model.** The deploy step packages the endpoint's handler from the repository and runs it with whichever approved model is selected. A serving fix no longer waits for a retrain that has to win.
+- **IP lookups.** The endpoint also accepts just an IP (optionally with a date) and fetches that IP's row from the v3 online Feature Store. In a check of 20 real IPs from December 11, all 20 were found and got the same group and action as sending their full rows. An IP with no traffic in the last 7 days gets `found: false` and "allow".
