@@ -92,6 +92,22 @@ data "aws_iam_policy_document" "monitor" {
   }
 
   statement {
+    sid     = "CampaignBriefs"
+    actions = ["bedrock:InvokeModel", "bedrock:Converse"]
+    # Cross-region inference profile plus the foundation model in each Region it routes to.
+    resources = [
+      "arn:aws:bedrock:${local.region}:${local.account}:inference-profile/${var.brief_model_id}",
+      "arn:aws:bedrock:*::foundation-model/${trimprefix(var.brief_model_id, "us.")}",
+    ]
+  }
+
+  statement {
+    sid       = "AlertEmails"
+    actions   = ["sns:Publish"]
+    resources = [aws_sns_topic.alerts.arn]
+  }
+
+  statement {
     sid       = "Metrics"
     actions   = ["cloudwatch:PutMetricData"]
     resources = ["*"]
@@ -134,14 +150,16 @@ resource "aws_lambda_function" "monitor" {
 
   environment {
     variables = {
-      BUCKET        = var.bucket_name
-      DATABASE      = var.database
-      TABLE         = var.table
-      ENDPOINT      = var.endpoint_name
-      REPORT_PREFIX = "monitoring/daily/"
-      ATHENA_OUTPUT = "s3://${var.bucket_name}/artifacts/athena/monitoring/"
-      NAMESPACE     = local.namespace
-      HISTORY_DAYS  = tostring(var.history_days)
+      BUCKET          = var.bucket_name
+      DATABASE        = var.database
+      TABLE           = var.table
+      ENDPOINT        = var.endpoint_name
+      REPORT_PREFIX   = "monitoring/daily/"
+      ATHENA_OUTPUT   = "s3://${var.bucket_name}/artifacts/athena/monitoring/"
+      NAMESPACE       = local.namespace
+      HISTORY_DAYS    = tostring(var.history_days)
+      ALERT_TOPIC_ARN = aws_sns_topic.alerts.arn
+      BRIEF_MODEL_ID  = var.brief_model_id
     }
   }
 

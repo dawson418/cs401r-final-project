@@ -75,3 +75,9 @@ variable "log_retention_days" {
   type        = number
   default     = 30
 }
+
+variable "brief_model_id" {
+  description = "Bedrock inference profile ID of the Claude model that writes new-pattern campaign briefs."
+  type        = string
+  default     = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+}

@@ -110,6 +110,7 @@ The first design compared each day with the average training day. It never fired
 
 ## Limitations
 
+- **Strength is in scanners, not conversations.** On unseen days, IP-days that sent data, web or MCP requests are 19% of traffic and 17% of malicious traffic. On those, the model catches only 10.9% of malicious IP-days (1.6% harmless blocked). MCP probing is the exception: all of it is blocked. An HTTP gateway only sees this talking traffic.
 - **Group count chosen with GreyNoise.** The number of groups (60 + 30) was chosen using GreyNoise as an outside grader on held-out days. That is the one setting where the grader influenced the model; the models themselves never see GreyNoise.
 - **Tuned guidance.** The AI's guidance about raw-packet research tools was written after studying validation errors, so validation numbers are optimistic. The unseen-days grade is the honest one.
 - **Grader quality.** GreyNoise's verdicts are a proxy, not ground truth. Nearly half the traffic is ungraded.

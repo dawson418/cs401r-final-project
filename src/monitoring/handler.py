@@ -6,7 +6,10 @@ For one UTC day (default: yesterday) it:
   3. compares the day's attacker-group mix with the previous days
      (drift.check_day: PSI vs the 7-day median mix, plus surging groups),
   4. writes a JSON report to s3://<bucket>/monitoring/daily/event_date=<day>/report.json
-     and publishes CloudWatch metrics that the alarms watch.
+     and publishes CloudWatch metrics that the alarms watch,
+  5. on a new-pattern alert, has Claude (Bedrock) write a plain-English brief
+     for each surging group (campaign.py), stores it in the report, and emails
+     it through the alert SNS topic.
 
 The report also grades the day against GreyNoise's verdicts (share of
 GreyNoise-malicious IP-days blocked, share of GreyNoise-benign blocked). That
@@ -31,6 +34,7 @@ from datetime import date, datetime, timedelta, timezone
 import boto3
 from botocore.config import Config
 
+import campaign
 import drift
 
 BUCKET = os.environ.get("BUCKET", "")
@@ -41,6 +45,9 @@ REPORT_PREFIX = os.environ.get("REPORT_PREFIX", "monitoring/daily/")
 ATHENA_OUTPUT = os.environ.get("ATHENA_OUTPUT", "")
 NAMESPACE = os.environ.get("NAMESPACE", "SwarmWatch/Monitoring")
 HISTORY_DAYS = int(os.environ.get("HISTORY_DAYS", "7"))
+ALERT_TOPIC_ARN = os.environ.get("ALERT_TOPIC_ARN", "")
+BRIEF_MODEL_ID = os.environ.get("BRIEF_MODEL_ID", "us.anthropic.claude-haiku-4-5-20251001-v1:0")
+BRIEF_MAX_GROUPS = 3
 BATCH_ROWS = 1000
 UNUSUAL_PCT = 99.5
 
@@ -48,6 +55,8 @@ athena = boto3.client("athena")
 s3 = boto3.client("s3")
 cloudwatch = boto3.client("cloudwatch")
 runtime = boto3.client("sagemaker-runtime", config=Config(read_timeout=70, retries={"max_attempts": 4}))
+bedrock = boto3.client("bedrock-runtime", config=Config(read_timeout=60, retries={"max_attempts": 4}))
+sns = boto3.client("sns")
 
 
 def model_input(row):
@@ -191,7 +200,34 @@ def put_metrics(report):
     ])
 
 
-def run_day(day):
+def campaign_briefs(day, rows, decisions, result):
+    """Briefs for the surging groups behind a new-pattern alert (largest first)."""
+    triggering = [s for s in result["surges"] if s["share"] >= drift.NEW_PATTERN_SHARE] or result["surges"]
+    briefs = []
+    for surge in triggering[:BRIEF_MAX_GROUPS]:
+        facts = campaign.surge_facts(surge, rows, decisions)
+        if facts is None:
+            continue
+        entry = {"facts": facts}
+        try:
+            entry["brief"] = campaign.write_brief(bedrock, BRIEF_MODEL_ID, day.isoformat(), facts)
+            entry["brief_model"] = BRIEF_MODEL_ID
+        except Exception as exc:  # a brief is a nice-to-have; never fail monitoring over it
+            entry["error"] = f"{type(exc).__name__}: {exc}"[:300]
+        briefs.append(entry)
+    return briefs
+
+
+def send_alert(day, report):
+    if not ALERT_TOPIC_ARN or not report.get("campaign_briefs"):
+        return False
+    location = f"s3://{BUCKET}/{report_key(day)}"
+    sns.publish(TopicArn=ALERT_TOPIC_ARN, Subject=f"SwarmWatch new attack pattern: {day.isoformat()}"[:100],
+                Message=campaign.alert_message(day.isoformat(), report, report["campaign_briefs"], location))
+    return True
+
+
+def run_day(day, notify=True):
     rows = read_day(day)
     if not rows:
         report = {"event_date": day.isoformat(), "ip_days": 0, "model_version": None, "group_counts": {},
@@ -201,14 +237,19 @@ def run_day(day):
         save_report(day, report)
         put_metrics(report)
         return report
-    report = summarize(day, rows, score(rows))
+    decisions = score(rows)
+    report = summarize(day, rows, decisions)
     result = drift.check_day(report["group_counts"], history_counts(day, report["model_version"]))
     for s in result["surges"]:
         s.update(report["group_names"].get(s["group"], {}))
     report["drift"] = result
     report["history_only"] = False
+    if result["new_pattern_alert"]:
+        report["campaign_briefs"] = campaign_briefs(day, rows, decisions, result)
     save_report(day, report)
     put_metrics(report)
+    # Backfills of old days rebuild briefs but don't email them.
+    report["alert_sent"] = notify and send_alert(day, report)
     return report
 
 
@@ -220,12 +261,15 @@ def lambda_handler(event, context):
         days = [date.fromisoformat(event["date"])]
     else:
         days = [datetime.now(timezone.utc).date() - timedelta(days=1)]
+    # Only the scheduled run (no dates given) emails by default; pass "notify": true to email a backfill.
+    notify = bool(event.get("notify", "date" not in event and "dates" not in event))
     summary = []
     for day in days:
-        r = run_day(day)
+        r = run_day(day, notify=notify)
         d = r["drift"]
         summary.append({"date": r["event_date"], "ip_days": r["ip_days"], "status": d["status"],
                         "psi": d["psi"], "level": d["level"], "new_pattern_alert": d["new_pattern_alert"],
-                        "surges": [(s["group"], s.get("name"), s["ip_days"]) for s in d["surges"][:3]]})
+                        "surges": [(s["group"], s.get("name"), s["ip_days"]) for s in d["surges"][:3]],
+                        "briefs": len(r.get("campaign_briefs", [])), "alert_sent": r.get("alert_sent", False)})
     print(json.dumps(summary))
     return {"days": summary}

@@ -129,4 +129,5 @@ python src/pipeline/deploy_endpoint.py --smoke           # serve the latest appr
   - Rerun or backfill by hand: `aws lambda invoke --function-name swarmwatch-dev-model-monitor --cli-binary-format raw-in-base64-out --payload '{"date":"2026-12-11"}' out.json` (or `{"dates": [...]}`).
   - Reports are at `s3://<data bucket>/monitoring/daily/event_date=<day>/report.json`; metrics are in the CloudWatch namespace `SwarmWatch/Monitoring`.
   - Alarms go to the SNS topic `swarmwatch-dev-model-monitor-alerts`; set the module's `alert_email` to receive them.
+  - On a new-pattern alert, Claude Haiku writes a short brief for each surging group (what it is, where from, what it does, how the model handles it). Briefs are saved under `campaign_briefs` in the report. The scheduled run also emails them to the topic; reruns by date don't email unless the event includes `"notify": true`.
 - **Results and limits:** see `docs/05_evaluation.md` and `docs/06_model_card.md`.

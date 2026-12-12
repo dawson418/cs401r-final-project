@@ -439,7 +439,16 @@ On the unseen days it changed 194 decisions. All were harmless or ungraded by Gr
 
 **Not built: a daily automatic blocklist.** Yesterday's blocked IPs cover only 14–24% of the next day's malicious IP-days, because attackers rotate addresses. The gateway's IP lookup already returns the same decisions from the same data. A safety cap also couldn't tell a broken model from a real campaign, since the blocked share legitimately jumps from about 22% to 79% on campaign days.
 
-**Behavior beats IP reputation.** On December 6–11, 23% of malicious IP-days came from IPs never seen before. The model blocked 97% of those on first sight, where a blocklist of earlier IPs would catch none. The caveat: it also blocked 19% of harmless first-time IPs, higher than its overall rate.
+**Behavior beats IP reputation.** On December 6–11, 23% of malicious IP-days came from IPs never seen before. The model blocked 97% of those on first sight, where a blocklist of earlier IPs would catch none. The caveat: it also blocked 19% of harmless first-time IPs, higher than its overall rate. Almost all of these are port scanners, which a web gateway never sees (see the next entry).
 
 **A serving fix.** The endpoint had been loading the copy of the model code packed inside the registered model, rather than the newer copy deployed beside it. The handler now prefers the deployed copy, so changes to the decision logic go live without a retrain.
 
+## December 12, 2026: Gateway scoring and network blocks tested and dropped; AI campaign briefs added
+
+**Scoring live gateway traffic: not built.** An HTTP gateway only sees IP-days that complete a connection and send something. On December 6–11 those were 19% of IP-days and 17% of malicious ones, and on them the model catches only **10.9%** of malicious IP-days (1.6% harmless blocked). Its 82% overall comes from port scanners that never finish a connection. Only 2.9% of the talking IP-days made web requests and 0.5% probed MCP: a few hundred IP-days with 6 GreyNoise "malicious" verdicts over six days, too few to build or grade a gateway-specific model. MCP probing is the exception: the model already blocks all of it.
+
+**Blocking a campaign's whole networks: not built.** We replayed a rule that recommends blocking a surging group's networks (ASNs) when the model already blocks at least 90% of their traffic that day:
+- **November 17 campaign (in-sample):** 15 Turkish networks; no gain, because the model already blocked all of their next-day traffic by behavior.
+- **December 8 (unseen):** it would block all of Alibaba Cloud US for only 1–3 extra malicious IP-days a day (out of about 500), plus 13–20 ungraded ones.
+
+**Added: AI campaign briefs.** When the monitor raises a new-pattern alert, Claude Haiku writes a short plain-English brief for each surging group: what happened against a normal day, which networks and countries, what it does, and how the model handles it. It works only from the model's decisions and the day's feature rows, with no GreyNoise verdicts and no IP addresses. It doesn't change any decision. Briefs are stored in the daily report, and the scheduled run emails them through the alert topic. Rerunning November 17 produced briefs for the three Turkish HTTPS SYN scanner groups (5,310, 3,977 and 2,978 IP-days, all blocked). December 8 produced one for an ICMP-probing group that grew from about 146 to 497 IP-days (monitored, not blocked).
