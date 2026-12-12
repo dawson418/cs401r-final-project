@@ -105,3 +105,29 @@ The data bucket is kept unless `force_destroy_data = true`. Release leftover Ela
 ## 9. Before you submit to GitHub
 
 `make secrets-check`. Never commit raw session data (payloads and credentials from attackers); commit aggregates or sanitized samples only.
+
+## 10. ML: features, training, serving, monitoring
+
+Use AWS credentials for the SwarmWatch account (us-east-2). The order matters: each step reads what the one before it wrote.
+
+```bash
+make build-clean-table                                   # curated table (section 5)
+FEATURE_VERSION=v3 make build-features                   # swarmwatch_dev.ip_daily_features_v3
+make load-feature-store ARGS="--version v3"              # online/offline group swarmwatch-dev-ip-daily-v3
+python src/pipeline/run_pipeline.py --version v5         # read the Feature Store -> train -> grade -> register if it beats the champion
+python src/pipeline/deploy_endpoint.py --smoke           # serve the latest approved version, send a test request
+```
+
+- **Pipeline:** `swarmwatch-dev-threat-model` runs on an `ml.t3.large` Processing job (about 15 minutes) and calls Bedrock (Claude Sonnet 4.6) to name the groups.
+  - It reads its training rows from the `swarmwatch-dev-ip-daily-v3` Feature Store group's offline store (`--source parquet` reads `features/ip_daily_v3/` instead). Load the Feature Store before running it.
+  - A run "fails" on purpose when the new model misses the targets or doesn't beat the current approved model by at least 0.01 (pipeline parameter `MinScoreMargin`). The failure message says so, and the old model keeps serving.
+- **Rollback:** `python src/pipeline/deploy_endpoint.py --package-version 2`.
+- **Endpoint:** `swarmwatch-dev-threat` is serverless, so it costs only per request.
+  - `deploy_endpoint.py --delete` removes it.
+  - The first request after idling can take up to a minute (cold start).
+- **Monitoring:** the Lambda `swarmwatch-dev-model-monitor` runs at 07:00 UTC and checks the previous day. It finds data only after the steps above have rebuilt the features.
+  - Rerun or backfill by hand: `aws lambda invoke --function-name swarmwatch-dev-model-monitor --cli-binary-format raw-in-base64-out --payload '{"date":"2026-12-11"}' out.json` (or `{"dates": [...]}`).
+  - Reports are at `s3://<data bucket>/monitoring/daily/event_date=<day>/report.json`; metrics are in the CloudWatch namespace `SwarmWatch/Monitoring`.
+  - Alarms go to the SNS topic `swarmwatch-dev-model-monitor-alerts`; set the module's `alert_email` to receive them.
+  - On a new-pattern alert, Claude Haiku writes a short brief for each surging group (what it is, where from, what it does, how the model handles it). Briefs are saved under `campaign_briefs` in the report. The scheduled run also emails them to the topic; reruns by date don't email unless the event includes `"notify": true`.
+- **Results and limits:** see `docs/05_evaluation.md` and `docs/06_model_card.md`.

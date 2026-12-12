@@ -207,6 +207,81 @@ data "aws_iam_policy_document" "ml_engineer" {
   }
 
   statement {
+    sid = "FeatureStoreRecords"
+    actions = [
+      "sagemaker:DescribeFeatureGroup",
+      "sagemaker:PutRecord",
+      "sagemaker:GetRecord",
+      "sagemaker:BatchGetRecord",
+      "sagemaker:DeleteRecord",
+    ]
+    resources = ["arn:aws:sagemaker:*:*:feature-group/${var.project}-${var.environment}-*"]
+  }
+
+  statement {
+    sid = "PipelineJobsAndServing"
+    actions = [
+      "sagemaker:CreateProcessingJob",
+      "sagemaker:DescribeProcessingJob",
+      "sagemaker:StopProcessingJob",
+      "sagemaker:CreatePipeline",
+      "sagemaker:UpdatePipeline",
+      "sagemaker:DescribePipeline",
+      "sagemaker:StartPipelineExecution",
+      "sagemaker:DescribePipelineExecution",
+      "sagemaker:ListPipelineExecutionSteps",
+      "sagemaker:CreateModel",
+      "sagemaker:DescribeModel",
+      "sagemaker:DeleteModel",
+      "sagemaker:DescribeEndpointConfig",
+      "sagemaker:UpdateEndpoint",
+      "sagemaker:InvokeEndpoint",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid = "BedrockClusterNaming"
+    actions = [
+      "bedrock:InvokeModel",
+      "bedrock:Converse",
+    ]
+    resources = [
+      "arn:aws:bedrock:*::foundation-model/anthropic.*",
+      "arn:aws:bedrock:*::foundation-model/amazon.nova-*",
+      "arn:aws:bedrock:*:*:inference-profile/*",
+    ]
+  }
+
+  statement {
+    sid = "FeatureStoreOfflineS3"
+    actions = [
+      "s3:GetBucketAcl",
+      "s3:PutObjectAcl",
+    ]
+    resources = [
+      var.bucket_arn,
+      "${var.bucket_arn}/features/*",
+    ]
+  }
+
+  statement {
+    sid = "FeatureStoreOfflineGlueTable"
+    actions = [
+      "glue:GetDatabase",
+      "glue:CreateDatabase",
+      "glue:GetTable",
+      "glue:CreateTable",
+      "glue:UpdateTable",
+    ]
+    resources = [
+      "arn:aws:glue:*:*:catalog",
+      "arn:aws:glue:*:*:database/sagemaker_featurestore",
+      "arn:aws:glue:*:*:table/sagemaker_featurestore/*",
+    ]
+  }
+
+  statement {
     sid = "S3DataCaptureWrite"
     actions = [
       "s3:PutObject",

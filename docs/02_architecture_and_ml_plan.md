@@ -57,7 +57,7 @@ EventBridge ──▶ Lambda ingest ──▶ private S3 raw JSONL.gz
 - Output is compact Snappy Parquet under `curated/greynoise/mcp_sessions/`, partitioned by `event_date`.
 - The crawler registers `swarmwatch_dev.mcp_sessions`.
 - Validation requires `count(*) = count(DISTINCT session_id)`, exactly two sensors, and exactly one profile.
-- The ingest Lambda, the Glue job, and the crawler assume the `DataEngineer` role. That role carries the permissions those jobs used before the switch, including the GreyNoise secret read and the raw, state, and curated prefixes. It does not include Feature Store writes.
+- The ingest Lambda, the Glue job, and the crawler assume the `DataEngineer` role. That role carries the permissions those jobs used before the switch, including the GreyNoise secret read and the raw, state, and curated prefixes. It does not include Feature Store writes; those belong to the `MLEngineer` role.
 
 Latest verified snapshot: 1,854,451 rows, 1,854,451 distinct session IDs, two sensors, and one MCP profile. This is a dated observation, not a fixed expected row count.
 
@@ -70,7 +70,14 @@ These resources sit beside the collector. They do not change the sensor VPC, the
 - An idle SageMaker domain and an `MLEngineer` user profile in the private subnet. No Studio app is launched. Opening Studio needs NAT or VPC endpoints later.
 - Empty `datacapture/` and `monitoring/` prefixes in the existing data bucket.
 
-No Feature Store group, training job, endpoint, or monitoring schedule is deployed.
+### Feature store (December 10, 2026)
+
+- `make build-features` rebuilds `swarmwatch_dev.ip_daily_features` with Athena CTAS from `src/features/ip_daily_features.sql`. It writes one row per source IP per UTC day (Parquet under `features/ip_daily/`) and fails unless every `ip_day_id` is unique and no key is null.
+- Terraform module `feature_store` deploys the SageMaker Feature Store group `swarmwatch-dev-ip-daily`. It is keyed on `ip_day_id` with `event_time` as the event time. The online store is enabled; the offline store is under `features/feature-store/` with an auto-created Glue table in `sagemaker_featurestore`. It runs as `MLEngineer`, which now has Feature Store record and offline-store permissions.
+- `make load-feature-store` loads the feature table into the group with PutRecord.
+- Column conventions: `f_*` are model features; `ctx_*` are context, not inputs by default; `gn_*` are GreyNoise judgments for evaluation only. Sensor identity is excluded.
+
+No training job, endpoint, or monitoring schedule is deployed.
 
 ## 4. Implementation status against course requirements
 
@@ -80,7 +87,7 @@ No Feature Store group, training job, endpoint, or monitoring schedule is deploy
 | Scheduled ingest | **Deployed** | EventBridge, Lambda on the DataEngineer role, Secrets Manager, bounded/checkpointed API windows, raw S3 |
 | Data preparation | **Partially deployed** | Glue, running as DataEngineer, creates the clean session-level Parquet table; feature engineering has not started |
 | Query/exploration | **Deployed** | Glue Data Catalog and Athena table |
-| Feature Store or vector store | **Not built** | Storage technology and feature entity/key are undecided |
+| Feature Store or vector store | **Deployed (v1)** | SageMaker Feature Store group `swarmwatch-dev-ip-daily` (per source IP per day), online and offline stores; no vector store |
 | Training pipeline | **Not built** | Idle SageMaker domain and MLEngineer role exist. No pipeline, training job, or selected algorithm |
 | Model Registry | **Not built** | No model packages or approval workflow |
 | Deployment/inference | **Not built** | No endpoint or scoring Lambda |
@@ -96,7 +103,7 @@ The current Glue build is a manual full rebuild. Scheduled or incremental curati
 
 ### Unit of analysis
 
-Candidates include one row per session, source-IP-per-time-window aggregates, campaign-level groups, or a combination. Do not build the feature schema until this is chosen or an exploratory analysis provides evidence.
+Decided December 10, 2026 after the exploratory analysis: the main unit is one source IP per UTC day. About 96% of sessions are two-packet SYN probes, so a single session carries little signal. A session-level slice for the roughly 3,600 sessions that carried data remains an option.
 
 ### Attack taxonomy and labels
 
