@@ -59,7 +59,11 @@ The following was confirmed from the code and live AWS/GreyNoise checks on Decem
 - Exploratory analysis of the curated table (results in `docs/04_ml_experiment_log.md`)
 - Feature set v1: `swarmwatch_dev.ip_daily_features`, one row per source IP per UTC day, built by `make build-features` from `src/features/ip_daily_features.sql`
 - SageMaker Feature Store group `swarmwatch-dev-ip-daily` (Terraform module `feature_store`, online and offline stores), loaded by `make load-feature-store`
-- Feature set v2 table `swarmwatch_dev.ip_daily_features_v2` (adds port-family shares and TTL), built by `FEATURE_VERSION=v2 make build-features`; not yet loaded into a Feature Store group
+- Feature set v2 table `swarmwatch_dev.ip_daily_features_v2` (adds port-family shares and TTL), built by `FEATURE_VERSION=v2 make build-features`; not loaded into a Feature Store group
+- Feature set v3 table `swarmwatch_dev.ip_daily_features_v3` (adds TCP fingerprint parts and source-port spread; the model's inputs), built by `FEATURE_VERSION=v3 make build-features`, loaded into Feature Store group `swarmwatch-dev-ip-daily-v3` by `make load-feature-store ARGS="--version v3"`
+- SageMaker Pipeline `swarmwatch-dev-threat-model` (`src/pipeline/run_pipeline.py`): a Processing job trains, AI-names and grades the model on the validation week; a fixed quality bar (block coverage >= 0.70, harmless blocked <= 0.10) gates registration. It reads the v3 feature Parquet in S3, not the Feature Store offline store
+- Model Registry group `swarmwatch-dev-threat-model` (versions 1 and 2 registered and approved as of December 11, 2026)
+- Serverless endpoint `swarmwatch-dev-threat` serving the latest approved version (`src/pipeline/deploy_endpoint.py`); it takes feature rows and returns the docs/SPLIT.md section 6 decision JSON
 - Model code in `src/models/` (two-stage k-means, cluster-label logistic regression, Isolation Forest, Bedrock cluster naming with threat levels, group-mix drift, GreyNoise-graded evaluation)
 
 ## Course requirements still to satisfy
@@ -71,12 +75,11 @@ The course deck requires an end-to-end system through model monitoring. The fina
 Do not claim any of these are implemented:
 
 - A session-level feature slice for the sessions that carried data, or payload embeddings/vector store
-- A deployed/registered model: the clustering, cluster-label classifier, Isolation Forest, AI cluster naming (Bedrock), and drift check exist as code in `src/models/` and were evaluated locally (see the ML log), but are not trained in SageMaker, registered, or served
+- IP-only lookups at the endpoint (fetching the row from the Feature Store online store); the endpoint needs the feature row
 - Payload embeddings
 - Final attack taxonomy, training labels, or ground-truth dataset
-- SageMaker training/evaluation Pipeline
-- Model Registry integration or approval workflow
-- Deployed inference endpoint or scoring Lambda
+- Registry approval that compares a new model against the current one (the gate is a fixed quality bar)
+- Scoring Lambda
 - API Gateway scoring/profile endpoints
 - SageMaker Model Monitor or production data/model-drift alarms
 - Dashboard/UI, analyst workflow, demo application, or demo script

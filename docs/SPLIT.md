@@ -143,6 +143,8 @@ Full details are in `docs/04_ml_experiment_log.md`. Data covers November 12 to D
 
 ## 6. The contract between the two halves
 
+**Live now (December 11, 2026):** the serverless endpoint `swarmwatch-dev-threat` in us-east-2 returns this shape. Send `{"rows": [<feature row>, ...]}` with Content-Type `application/json`, where each row has the feature set v3 columns (`f_*`, `ctx_*`, `source_ip`) from `swarmwatch_dev.ip_daily_features_v3` or the `swarmwatch-dev-ip-daily-v3` Feature Store group. Missing features count as 0. IP-only lookups are not built yet, so pass the row. Up to 1,000 rows per call takes about 0.4 s.
+
 The model endpoint (H7) takes an IP's feature row (or an IP, which it looks up in the Feature Store's online store) and returns exactly this shape. Dawson's enforcement (D4) and dashboard (D7) depend only on this.
 
 ```json

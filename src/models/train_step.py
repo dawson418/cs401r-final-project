@@ -4,7 +4,7 @@ Runs inside the SageMaker scikit-learn 1.4 container as the training step of
 the SwarmWatch pipeline (src/pipeline/run_pipeline.py). Inputs and outputs:
 
   /opt/ml/processing/input/features   feature set v3 Parquet (event_date=... folders)
-  /opt/ml/processing/model            model.tar.gz (model.joblib + code/ for serving)
+  /opt/ml/processing/model            model.tar.gz (model.joblib + code/), sourcedir.tar.gz (serving code)
   /opt/ml/processing/evaluation       evaluation.json (validation-week grades)
 
 The container's own boto3 may predate the Bedrock Converse API, so it is
@@ -94,6 +94,11 @@ def main():
     with tarfile.open(os.path.join(MODEL_DIR, "model.tar.gz"), "w:gz") as tar:
         tar.add(os.path.join(staging, "model.joblib"), arcname="model.joblib")
         tar.add(os.path.join(staging, "code"), arcname="code")
+    # The scikit-learn serving container imports the handler from a source
+    # archive named by SAGEMAKER_SUBMIT_DIRECTORY (an S3 URI), not from code/.
+    with tarfile.open(os.path.join(MODEL_DIR, "sourcedir.tar.gz"), "w:gz") as tar:
+        for name in SERVING_CODE:
+            tar.add(os.path.join(staging, "code", name), arcname=name)
     # Group names and threat levels, for the dashboard and for review.
     json.dump({"names": model.names, "drift_threshold": model.drift_threshold},
               open(os.path.join(MODEL_DIR, "groups.json"), "w"), indent=1, default=str)

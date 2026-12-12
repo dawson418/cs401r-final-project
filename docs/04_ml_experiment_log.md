@@ -329,3 +329,17 @@ Jack's curated table was rebuilt to include sessions through December 11. We gra
 | no verdict (25,087) | 39% | 24% |
 
 Nearly half the fresh traffic had no GreyNoise verdict; the model still assigns every one of those a group, a threat level and an action.
+
+## December 11, 2026: The model now trains, registers and serves in SageMaker
+
+- **Pipeline:** `swarmwatch-dev-threat-model` trains the model on the v3 features, has Sonnet name and rate the groups, and grades the result on the validation week, all inside SageMaker. The model is registered only if blocking threat 4–5 catches at least 70% of malicious traffic with at most 10% of harmless traffic blocked.
+- **Registry:** two runs passed the bar and are registered:
+
+| Version | Malicious caught (validation) | Harmless blocked (validation) |
+|---|---|---|
+| 1 | 84.7% | 8.4% |
+| 2 | 85.5% | 4.5% |
+
+  The two runs differ only in Sonnet's threat ratings, because the votes vary a little between runs. The quality bar is what keeps a weaker run out.
+- **Serving:** version 2 runs on the serverless endpoint `swarmwatch-dev-threat`, so we pay only per request. Graded through the live endpoint on the unseen December 6–11 days (54,991 IP-days in 55 calls, about 0.4 s per 1,000 rows), it **caught 82.4% of malicious traffic with 4.3% of harmless traffic blocked**. All MCP probers were blocked.
+- **Feature Store:** the v3 features (319,638 IP-days through December 12) are loaded into the group `swarmwatch-dev-ip-daily-v3`.

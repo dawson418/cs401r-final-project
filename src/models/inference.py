@@ -26,7 +26,17 @@ def input_fn(body, content_type="application/json"):
         raise ValueError(f"unsupported content type {content_type}")
     data = json.loads(body)
     rows = data["rows"] if isinstance(data, dict) else data
-    return pd.DataFrame(rows)
+    frame = pd.DataFrame(rows)
+    if "source_ip" not in frame and "ip" in frame:
+        frame = frame.rename(columns={"ip": "source_ip"})
+    # Callers may send only the features they have; missing ones count as 0,
+    # the same as an IP-day that never showed that behavior.
+    import swarmwatch_model
+    base = [c for c in swarmwatch_model.MODEL_FEATURES if c not in swarmwatch_model.OWNER_FEATURES]
+    for name in base + ["source_ip", "ctx_org", "ctx_network_type", "ctx_country_code"]:
+        if name not in frame:
+            frame[name] = None
+    return frame
 
 
 def predict_fn(frame, model):

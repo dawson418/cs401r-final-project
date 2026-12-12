@@ -89,11 +89,16 @@ def build(session):
     train_step = ProcessingStep(name="TrainNameEvaluate", step_args=train_args, property_files=[evaluation])
 
     model_uri = Join(on="/", values=[out_root, "model", "model.tar.gz"])
+    source_uri = Join(on="/", values=[out_root, "model", "sourcedir.tar.gz"])
     eval_uri = Join(on="/", values=[out_root, "evaluation", "evaluation.json"])
     image = image_uris.retrieve("sklearn", region=REGION, version=SKLEARN_VERSION, instance_type="ml.t2.medium")
     model = Model(
         image_uri=image, model_data=model_uri, role=role, sagemaker_session=psession,
-        env={"SAGEMAKER_PROGRAM": "inference.py", "SAGEMAKER_SUBMIT_DIRECTORY": "/opt/ml/model/code"},
+        env={"SAGEMAKER_PROGRAM": "inference.py", "SAGEMAKER_SUBMIT_DIRECTORY": source_uri,
+             # Serverless containers can't write site-packages, so pip falls back
+             # to a user folder the running server never imports from. Install
+             # the handler into /tmp instead, which is on the import path.
+             "PIP_TARGET": "/tmp", "PYTHONPATH": "/tmp"},
     )
     register_args = model.register(
         content_types=["application/json"], response_types=["application/json"],
