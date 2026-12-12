@@ -103,6 +103,16 @@ MCP_TYPES = {"mcp_reconnaissance", "exploitation_attempt"}
 # A block is enforced automatically only at or above this confidence;
 # below it the decision waits for a human (auto = false).
 AUTO_BLOCK_CONFIDENCE = 0.80
+# Second opinion from the owner model (AI classification of who runs the
+# network; classify_owners.py). Commercial and research scanners (Shodan,
+# Shadowserver, ...) send the same single bare SYN as attackers, so the group
+# model blocks them; the owner model can tell them apart. A threat-4 block from
+# a network the owner model calls a research scanner becomes "monitor". On the
+# validation days this cut harmless traffic blocked from 4.5% to 4.0%, and on
+# unseen days from 4.3% to 3.6%, with no change in malicious traffic caught.
+# Threat 5 (exploitation, botnets) is never downgraded.
+OWNER_OVERRIDE_KIND = "research_scanner"
+OWNER_OVERRIDE_MAX_THREAT = 4
 # Above this unusualness percentile a human is notified even if the group's
 # response is mild. Unusual alone never blocks: unusual is not malicious.
 REVIEW_UNUSUALNESS = 99.5
@@ -296,12 +306,20 @@ class SwarmWatchModel:
     def decide(self, frame):
         """One decision per row, in the docs/SPLIT.md section 6 format."""
         groups, confidence, unusual = self.classify(frame)
+        orgs = frame["ctx_org"] if "ctx_org" in frame else pd.Series(None, index=frame.index)
+        owners = orgs.map(self.owner_kinds).fillna("unknown").to_numpy()
         decisions = []
         for i, row in enumerate(frame.to_dict("records")):
             g = self.group_info(groups[i])
             play = dict(THREAT_PLAYBOOK[g["threat_level"]])
             conf = round(float(confidence[i]), 3)
             reasons = [f"behaves like group '{g['name']}' (threat {g['threat_level']}/5, {conf:.0%} match)"]
+            decided_by = "group_model"
+            if (play["action"] == "block" and g["threat_level"] <= OWNER_OVERRIDE_MAX_THREAT
+                    and owners[i] == OWNER_OVERRIDE_KIND):
+                play = {"action": "monitor", "notify": "security_team_digest"}
+                decided_by = "owner_model_override"
+                reasons.append("network is run by a research scanner (owner model), so it is watched, not blocked")
             if unusual[i] >= REVIEW_UNUSUALNESS and play["notify"] in ("none", "security_team_digest"):
                 play["notify"] = "analyst_review"
                 reasons.append(f"more unusual than {unusual[i]:.1f}% of attackers seen in training")
@@ -323,6 +341,7 @@ class SwarmWatchModel:
                 "auto": bool(auto),
                 "reasons": reasons,
                 "model_version": self.version,
+                "decided_by": decided_by,
                 "group": groups[i],
             })
         return decisions

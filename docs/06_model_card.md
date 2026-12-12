@@ -36,6 +36,7 @@ Blocks happen automatically only when the group match is at least 80% confident.
 | Targets | at least 70% | at most 10% |
 | Unseen days, best experiment model | 82.3% | 2.7% |
 | Unseen days, deployed registry version (through the endpoint) | 82.4% | 4.3% |
+| Same, with the owner-model second opinion (live) | 82.4% | 3.6% |
 
 All MCP-probing IP-days were blocked. For comparison, blocking the same volume at random catches 23%, and a hand rule built on the TTL insight blocks 35% of harmless traffic. Details are in `docs/05_evaluation.md`.
 

@@ -419,3 +419,27 @@ There's no bug; this is run-to-run variation. The pipeline changes below make it
 - **A clear win is required.** A new model must now beat the approved one by at least 0.01 (one percentage point of malicious-caught minus harmless-blocked). Differences smaller than that are within run-to-run variation.
 
 **First run under these changes (v4).** It caught 84.4% with 4.1% harmless blocked on the validation days. Its score was 0.803 against version 2's 0.810, so it was rejected and version 2 keeps serving. The remaining difference between runs comes from the AI's ratings.
+
+## December 12, 2026: A second model for the final call, tested before adopting
+
+We tested whether a second model could improve the final decisions, and adopted only what measured better.
+
+**Tried and dropped: a per-IP second classifier.** We trained a gradient-boosting model to predict each IP's threat level directly from its features, using the AI's group ratings as labels. It agreed with the group model on 99.5% of IP-days. Requiring both to agree moved harmless blocked on the unseen days only from 4.31% to 4.15%. Because it learned from the group model's own labels, it couldn't correct that model's mistakes.
+
+**What the mistakes are.** Most harmless traffic the model blocks comes from commercial and research scanners (for example Shodan, Shadowserver and Cortex Xpanse). On a given day they send the same single bare connection attempt from a cloud host as attackers do. The group model was also confident on these: only 189 of 13,508 blocks fell below its 80% confidence bar.
+
+**Adopted: the owner model as a second opinion.** The AI owner classifier (which already labels who runs each network) now gets the last word on threat-4 blocks. If it says the network belongs to a research scanner, the block becomes "monitor". Threat 5 is never downgraded. Every decision now records `decided_by`.
+
+| | Malicious caught | Harmless blocked |
+|---|---|---|
+| Validation days, before → after | 85.5% → 85.5% | 4.5% → 4.0% |
+| Unseen days through the live endpoint, before → after | 82.4% → 82.4% | 4.3% → 3.6% |
+
+On the unseen days it changed 194 decisions. All were harmless or ungraded by GreyNoise; none were malicious. MCP probers are still all blocked.
+
+**Not built: a daily automatic blocklist.** Yesterday's blocked IPs cover only 14–24% of the next day's malicious IP-days, because attackers rotate addresses. The gateway's IP lookup already returns the same decisions from the same data. A safety cap also couldn't tell a broken model from a real campaign, since the blocked share legitimately jumps from about 22% to 79% on campaign days.
+
+**Behavior beats IP reputation.** On December 6–11, 23% of malicious IP-days came from IPs never seen before. The model blocked 97% of those on first sight, where a blocklist of earlier IPs would catch none. The caveat: it also blocked 19% of harmless first-time IPs, higher than its overall rate.
+
+**A serving fix.** The endpoint had been loading the copy of the model code packed inside the registered model, rather than the newer copy deployed beside it. The handler now prefers the deployed copy, so changes to the decision logic go live without a retrain.
+

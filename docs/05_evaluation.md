@@ -37,8 +37,10 @@ The blocking policy is the deployed one: block threat levels 4–5, monitor 2–
 |---|---|---|---|
 | Best experiment model (graded locally) | **82.3%** | **2.7%** | 23.6% |
 | Registry version 2, graded through the live endpoint | **82.4%** | **4.3%** | 24.6% |
+| Version 2 + owner-model second opinion (live since Dec 12) | **82.4%** | **3.6%** | 24.2% |
 
-- **Targets:** both models meet both targets.
+- **Targets:** all three meet both targets.
+- **Owner-model second opinion:** a threat-4 block from a network the AI owner classifier calls a research scanner becomes "monitor". All 194 IP-days it changed on the unseen days were harmless or ungraded; none were malicious. It was chosen on the validation days (4.5% → 4.0% harmless blocked).
 - **Unseen vs validation:** unseen results are within 3 points of validation (85.3% / 3.2%), so the model wasn't overfit to the week it was tuned on.
 - **MCP probing:** all 57 MCP-probing IP-days were blocked.
 - **Threat 1 ("allow"):** the bucket holds 24,929 IP-days and is 0.3% bad.

@@ -30,7 +30,11 @@ _featurestore = None
 
 
 def model_fn(model_dir):
-    sys.path.insert(0, os.path.join(model_dir, "code"))
+    # The model class comes from the serving code deployed next to this file,
+    # so decision-logic fixes go live without a retrain. The copy packed inside
+    # model.tar.gz is only a fallback for packages deployed without it.
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    sys.path.append(os.path.join(model_dir, "code"))
     import swarmwatch_model  # noqa: F401  (needed to unpickle the model class)
     return joblib.load(os.path.join(model_dir, "model.joblib"))
 

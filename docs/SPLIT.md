@@ -171,13 +171,15 @@ The model endpoint (H7) takes an IP's feature row (or an IP, which it looks up i
   "notify": "mcp_owner",
   "auto": true,
   "reasons": ["probed MCP on 3 paths", "behaves like group s2-4"],
-  "model_version": "v3"
+  "model_version": "v3",
+  "decided_by": "group_model"
 }
 ```
 
 - `action` is one of `allow`, `monitor`, `rate_limit`, `block`.
 - `notify` is one of `none`, `security_team_digest`, `mcp_owner`, `analyst_review`, `security_team_page`.
 - `threat_level` (1–5) comes from the AI-named group, and a human can confirm it. Actions follow it: 1 allow, 2 monitor, 3 rate_limit, 4 block (digest), 5 block (page).
+- `decided_by` says which model made the final call: `group_model` (the attacker group's threat level), or `owner_model_override` (the AI owner classifier recognized a research or commercial scanner's network, so a threat-4 block became `monitor`).
 - `auto` is `true` when the action should be enforced without a human. When it is `false`, the action waits in the dashboard's review queue for approval.
 - `attacker_type` is one of:
   - `research_scanner`
