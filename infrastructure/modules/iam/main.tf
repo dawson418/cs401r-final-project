@@ -219,6 +219,41 @@ data "aws_iam_policy_document" "ml_engineer" {
   }
 
   statement {
+    sid = "PipelineJobsAndServing"
+    actions = [
+      "sagemaker:CreateProcessingJob",
+      "sagemaker:DescribeProcessingJob",
+      "sagemaker:StopProcessingJob",
+      "sagemaker:CreatePipeline",
+      "sagemaker:UpdatePipeline",
+      "sagemaker:DescribePipeline",
+      "sagemaker:StartPipelineExecution",
+      "sagemaker:DescribePipelineExecution",
+      "sagemaker:ListPipelineExecutionSteps",
+      "sagemaker:CreateModel",
+      "sagemaker:DescribeModel",
+      "sagemaker:DeleteModel",
+      "sagemaker:DescribeEndpointConfig",
+      "sagemaker:UpdateEndpoint",
+      "sagemaker:InvokeEndpoint",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid = "BedrockClusterNaming"
+    actions = [
+      "bedrock:InvokeModel",
+      "bedrock:Converse",
+    ]
+    resources = [
+      "arn:aws:bedrock:*::foundation-model/anthropic.*",
+      "arn:aws:bedrock:*::foundation-model/amazon.nova-*",
+      "arn:aws:bedrock:*:*:inference-profile/*",
+    ]
+  }
+
+  statement {
     sid = "FeatureStoreOfflineS3"
     actions = [
       "s3:GetBucketAcl",

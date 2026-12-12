@@ -59,6 +59,14 @@ The following was confirmed from the code and live AWS/GreyNoise checks on Decem
 - Exploratory analysis of the curated table (results in `docs/04_ml_experiment_log.md`)
 - Feature set v1: `swarmwatch_dev.ip_daily_features`, one row per source IP per UTC day, built by `make build-features` from `src/features/ip_daily_features.sql`
 - SageMaker Feature Store group `swarmwatch-dev-ip-daily` (Terraform module `feature_store`, online and offline stores), loaded by `make load-feature-store`
+- Feature set v2 table `swarmwatch_dev.ip_daily_features_v2` (adds port-family shares and TTL), built by `FEATURE_VERSION=v2 make build-features`; not loaded into a Feature Store group
+- Feature set v3 table `swarmwatch_dev.ip_daily_features_v3` (adds TCP fingerprint parts and source-port spread; the model's inputs), built by `FEATURE_VERSION=v3 make build-features`, loaded into Feature Store group `swarmwatch-dev-ip-daily-v3` by `make load-feature-store ARGS="--version v3"`
+- SageMaker Pipeline `swarmwatch-dev-threat-model` (`src/pipeline/run_pipeline.py`): a Processing job trains, AI-names and grades the model on the validation week; a fixed quality bar (block coverage >= 0.70, harmless blocked <= 0.10) gates registration. It reads the `swarmwatch-dev-ip-daily-v3` Feature Store offline store (keeping the latest write per record, rows sorted so k-means is reproducible); `--source parquet` reads the plain v3 Parquet instead
+- Model Registry group `swarmwatch-dev-threat-model` (versions 1 and 2 approved). Since December 12 the pipeline gate is champion versus challenger: a new model must meet the targets and beat the current approved model's score by at least 0.01 (`MinScoreMargin`) on the same validation days. Run v3 was rejected by it
+- Serverless endpoint `swarmwatch-dev-threat` serving the latest approved version (`src/pipeline/deploy_endpoint.py`, `--package-version N` to roll back). It takes feature rows or bare IPs (looked up in the v3 online Feature Store) and returns the docs/SPLIT.md section 6 decision JSON. Serving code is packaged from the repo at deploy time, separately from the model
+- Daily model monitoring (Terraform module `monitoring`, `src/monitoring/`): a Lambda at 07:00 UTC scores the previous day through the endpoint, compares the group mix with the 7-day median (PSI and surging groups), writes `monitoring/daily/event_date=.../report.json`, and publishes `SwarmWatch/Monitoring` metrics. Two alarms (new pattern; GreyNoise-benign blocked above 10%) go to an SNS topic with no subscriber unless `alert_email` is set. On a new-pattern alert, Claude Haiku (Bedrock) writes a plain-English brief per surging group from the model's decisions and feature rows (no GreyNoise fields, no IPs); briefs are stored in the report and emailed through the same topic by the scheduled run only (`src/monitoring/campaign.py`). It sees new days only after the curated table and v3 features are rebuilt
+- Evaluation write-up `docs/05_evaluation.md` and model card `docs/06_model_card.md`
+- Model code in `src/models/` (two-stage k-means, cluster-label logistic regression, Isolation Forest, Bedrock cluster naming with threat levels, group-mix drift, GreyNoise-graded evaluation)
 
 ## Course requirements still to satisfy
 
@@ -69,13 +77,11 @@ The course deck requires an end-to-end system through model monitoring. The fina
 Do not claim any of these are implemented:
 
 - A session-level feature slice for the sessions that carried data, or payload embeddings/vector store
-- Supervised classifier, anomaly detector, clustering model, embeddings, or model comparison
+- Payload embeddings
 - Final attack taxonomy, training labels, or ground-truth dataset
-- SageMaker training/evaluation Pipeline
-- Model Registry integration or approval workflow
-- Deployed inference endpoint or scoring Lambda
+- Scoring Lambda
 - API Gateway scoring/profile endpoints
-- SageMaker Model Monitor or production data/model-drift alarms
+- SageMaker Model Monitor (monitoring is the custom Lambda above, not SageMaker Model Monitor)
 - Dashboard/UI, analyst workflow, demo application, or demo script
 - Scheduled or incremental curation; the current Glue clean-table build is an on-demand full rebuild
 - Final scaling analysis, pricing estimate, presentation, video, or abstract
@@ -85,6 +91,8 @@ Do not claim any of these are implemented:
 - Start unsupervised: clustering for campaigns plus anomaly scores, served through a threat-scoring API, with new-cluster alerts as monitoring. Build to the class-lab standard.
 - Main unit of analysis: one source IP per UTC day.
 - Sensor identity is excluded from features; GreyNoise classification/tags (`gn_*`) are evaluation-only, and context columns (`ctx_*`) are not model inputs by default.
+- GreyNoise labels are never used for training or decisions (user decision, December 11, 2026); every decision must come from the models. GreyNoise only grades results.
+- AWS access for this work: profile `swarmwatch-keys` (IAM user `hayden-cli`). Claude Haiku on Bedrock is enabled for the account; Claude Haiku 5.5 is not available on this Free-plan account.
 - `docs/04_ml_experiment_log.md` is the plain-English, teammate-facing history: record only real decisions, experiments, and results.
 
 ## Open decisions — ask before assuming

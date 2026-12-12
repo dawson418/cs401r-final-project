@@ -115,6 +115,10 @@ Full details are in `docs/04_ml_experiment_log.md`. Data covers November 12 to D
 | H8 | Model monitoring: daily data drift + "new pattern" alert | A daily job writes a drift report and raises the alert on a test case |
 | H9 | Evaluation write-up + half-page model card | In `docs/` |
 
+**Status (December 12, 2026): H1–H9 are built and running.** Results: `docs/05_evaluation.md`. Model card: `docs/06_model_card.md`. How to run it: `docs/RUNBOOK.md` section 10. Differences from the plan above:
+- H8 monitoring is a Lambda with CloudWatch alarms, not SageMaker Model Monitor.
+- H8 sees a new day only once D2 rebuilds the curated table and features daily.
+
 ### Dawson: data, enforcement, and demo system
 
 | # | Task | Done when |
@@ -143,7 +147,17 @@ Full details are in `docs/04_ml_experiment_log.md`. Data covers November 12 to D
 
 ## 6. The contract between the two halves
 
+**Live now (December 11, 2026):** the serverless endpoint `swarmwatch-dev-threat` in us-east-2 returns this shape. Send `{"rows": [<feature row>, ...]}` with Content-Type `application/json`, where each row has the feature set v3 columns (`f_*`, `ctx_*`, `source_ip`) from `swarmwatch_dev.ip_daily_features_v3` or the `swarmwatch-dev-ip-daily-v3` Feature Store group. Missing features count as 0. You can also send just `{"ip": "<address>"}`, optionally with `"date": "YYYY-MM-DD"`: the endpoint looks up that IP's most recent row (last 7 days) in the online Feature Store. An IP with no traffic comes back with `"found": false` and `"action": "allow"`. Up to 1,000 rows per call takes about 0.4 s. The first call after the endpoint has been idle can take longer (cold start), so retry once.
+
 The model endpoint (H7) takes an IP's feature row (or an IP, which it looks up in the Feature Store's online store) and returns exactly this shape. Dawson's enforcement (D4) and dashboard (D7) depend only on this.
+
+**Calling it from the gateway (D4), so requests stay fast:**
+
+- **Cache each decision.** An IP's decision only changes when its features are rebuilt (once a day after D2), so store each decision in the blocklist table (for example DynamoDB, key = IP, with a 24-hour expiry) and call the endpoint only when the IP is not in the table. Most requests then never wait on the model.
+- **Don't make a request wait on a slow call.** The serverless endpoint shuts down when idle, and its first call can take several seconds. If scoring takes more than about 2 seconds, let the request through as `monitor`, finish scoring in the background, and enforce from the cache on the next request.
+- **Warm it up before the demo:** `python src/pipeline/deploy_endpoint.py --smoke-only` about a minute before going live. Always-on capacity would avoid cold starts but costs money on our plan.
+- **Know where the model is strong.** Its 82% catch rate comes almost entirely from port scanners that never finish a connection, which a web gateway never sees. On traffic that does talk (data, web or MCP requests), it catches only about 11% of what GreyNoise calls malicious; MCP probing is the exception (all blocked). So at the gateway, rely on the model for MCP probers and on the D5 payload checks for everything else.
+- **The demo attacker's IP won't be in the Feature Store.** IP lookups only know IPs our GreyNoise sensors saw, as of the last rebuild, so a fresh demo IP comes back `"found": false` / `allow`. For live demo traffic, send a feature row built from that traffic (the `rows` form) rather than just the IP.
 
 ```json
 {
@@ -151,18 +165,22 @@ The model endpoint (H7) takes an IP's feature row (or an IP, which it looks up i
   "attacker_group": "Unknown MCP reconnaissance",
   "group_summary": "Probes MCP endpoints from cloud hosts, lists tools, never authenticates",
   "attacker_type": "mcp_reconnaissance",
+  "threat_level": 4,
   "confidence": 0.94,
   "unusualness": 87.5,
   "action": "block",
   "notify": "mcp_owner",
   "auto": true,
   "reasons": ["probed MCP on 3 paths", "behaves like group s2-4"],
-  "model_version": "v3"
+  "model_version": "v3",
+  "decided_by": "group_model"
 }
 ```
 
 - `action` is one of `allow`, `monitor`, `rate_limit`, `block`.
 - `notify` is one of `none`, `security_team_digest`, `mcp_owner`, `analyst_review`, `security_team_page`.
+- `threat_level` (1–5) comes from the AI-named group, and a human can confirm it. Actions follow it: 1 allow, 2 monitor, 3 rate_limit, 4 block (digest), 5 block (page).
+- `decided_by` says which model made the final call: `group_model` (the attacker group's threat level), or `owner_model_override` (the AI owner classifier recognized a research or commercial scanner's network, so a threat-4 block became `monitor`).
 - `auto` is `true` when the action should be enforced without a human. When it is `false`, the action waits in the dashboard's review queue for approval.
 - `attacker_type` is one of:
   - `research_scanner`
@@ -171,6 +189,8 @@ The model endpoint (H7) takes an IP's feature row (or an IP, which it looks up i
   - `broad_port_sweeper`
   - `udp_icmp_prober`
   - `web_scanner`
+  - `credential_bruteforce`
+  - `botnet_propagation`
   - `mcp_reconnaissance`
   - `exploitation_attempt`
   - `new_pattern`
