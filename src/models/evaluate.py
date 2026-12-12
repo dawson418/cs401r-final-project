@@ -45,12 +45,12 @@ def impact_metrics(model, frame):
                                  / nxt.loc[nbad, "f_sessions"].sum())
 
     # Does the model's threat level line up with the outside answer key?
-    by_threat = d.groupby("threat_level").apply(
+    by_threat = d[["threat_level", "gn_classification"]].groupby("threat_level").apply(
         lambda g: pd.Series({
             "ip_days": len(g),
             "gn_bad_share": round(float(g["gn_classification"].isin(["malicious", "suspicious"]).mean()), 3),
             "gn_benign_share": round(float((g["gn_classification"] == "benign").mean()), 3),
-        }), include_groups=False)
+        }))
 
     # Stability: does the classifier agree with the k-means assignment on new data?
     groups, _, _ = model.classify(frame)
