@@ -64,15 +64,20 @@ def _event_view(event):
 
 
 class Dashboard:
-    def __init__(self, store, reports, scenarios=None, clock=time.time):
-        self.store, self.reports, self.scenarios, self.clock = store, reports, scenarios, clock
+    def __init__(self, store, reports, scenarios=None, clock=time.time, since=None):
+        """`since` (epoch seconds) hides every event logged before it, so a demo can start from a blank page. It does
+        not delete anything: the daily reports are unaffected and the event log keeps its history."""
+        self.store, self.reports, self.scenarios, self.clock, self.since = store, reports, scenarios, clock, since
 
     # ── helpers ─────────────────────────────────────────────────────────────
     def today(self):
         return _clock_day(self.clock())
 
     def _events(self, day):
-        return self.store.events(day, limit=EVENT_LIMIT)
+        events = self.store.events(day, limit=EVENT_LIMIT)
+        if self.since is None:
+            return events
+        return [e for e in events if _parse_ts(e["ts"]).timestamp() >= self.since]
 
     def _latest_report(self, days_back=14):
         today = datetime.fromtimestamp(self.clock(), timezone.utc).date()
@@ -132,7 +137,9 @@ class Dashboard:
             },
             "note": ("Counts come from the gateway's event log for this UTC day. The log records decisions and "
                      "refusals, not every request, so 'visitors scored' is the number of distinct sources the model "
-                     "decided on."),
+                     "decided on." + ("" if self.since is None else
+                                      f" Showing activity since {datetime.fromtimestamp(self.since, timezone.utc):%H:%M} UTC; "
+                                      "earlier events are hidden, not deleted.")),
         }
 
     # ── screen 2: attacker groups ───────────────────────────────────────────

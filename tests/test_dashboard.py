@@ -249,3 +249,43 @@ def test_s3_reports_reads_the_daily_report_key_and_caches():
     assert reports.get("2026-12-12") == {"event_date": "2026-12-12"}
     assert reports.get("2026-12-11") is None
     assert client.calls == ["monitoring/daily/event_date=2026-12-12/report.json", "monitoring/daily/event_date=2026-12-11/report.json"]
+
+
+def test_since_hides_earlier_events_without_touching_the_log():
+    store, dash = make()
+    before = len(store.events("2026-12-13", 1000))
+    dash.since = NOW.timestamp() + 1                       # after every event in the fake day
+    data = dash.overview()
+    assert data["tiles"]["visitors_scored"] == 0 and data["tiles"]["requests_refused"] == 0
+    assert data["tiles"]["review_queue"] == 0 and dash.feed()["events"] == []
+    assert "since 15:30 UTC" in data["note"] and "not deleted" in data["note"]
+    assert len(store.events("2026-12-13", 1000)) == before   # nothing deleted
+    assert dash.groups()["event_date"] == "2026-12-13"       # daily reports are unaffected
+
+
+def test_since_keeps_only_events_logged_after_it():
+    store, dash = make()
+    events = sorted(store.events("2026-12-13", 1000), key=lambda e: e["ts"])
+    middle = dashboard_api._parse_ts(events[len(events) // 2]["ts"]).timestamp()
+    dash.since = middle
+    kept = dash._events("2026-12-13")
+    assert 0 < len(kept) < len(events)
+    assert all(dashboard_api._parse_ts(e["ts"]).timestamp() >= middle for e in kept)
+
+
+def test_parse_since_accepts_now_and_iso_times():
+    assert dashboard_server.parse_since("now", now=100.0) == 100.0
+    assert dashboard_server.parse_since("2026-12-13T21:00:00Z") == datetime(2026, 12, 13, 21, tzinfo=timezone.utc).timestamp()
+    assert dashboard_server.parse_since("2026-12-13T21:00:00") == dashboard_server.parse_since("2026-12-13T21:00:00+00:00")
+    with pytest.raises(ValueError):
+        dashboard_server.parse_since("tomorrow")
+
+
+def test_scenario_results_older_than_since_are_ignored_until_the_suite_runs_again(tmp_path):
+    path = tmp_path / "results.json"
+    path.write_text('[{"scenario": 1, "passed": true}]')
+    import os
+    os.utime(path, (1000, 1000))
+    assert dashboard_server.file_scenarios(str(path), since=2000)() is None
+    assert dashboard_server.file_scenarios(str(path), since=500)() == [{"scenario": 1, "passed": True}]
+    assert dashboard_server.file_scenarios(str(path))() == [{"scenario": 1, "passed": True}]

@@ -17,6 +17,7 @@ import os
 import socketserver
 import sys
 import time
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -52,23 +53,36 @@ class S3Reports:
         return report
 
 
-def file_scenarios(path):
+def file_scenarios(path, since=None):
+    """The latest scenario results. With `since`, a file written before it is ignored, so a clean start shows no
+    results until the suite is run again."""
     def read():
         try:
+            if since is not None and Path(path).stat().st_mtime < since:
+                return None
             return json.loads(Path(path).read_text())
         except (OSError, ValueError):
             return None
     return read
 
 
+def parse_since(text, now=None):
+    """'now', or an ISO time such as 2026-12-13T21:00:00Z (UTC unless an offset is given). Returns epoch seconds."""
+    if text == "now":
+        return time.time() if now is None else now
+    parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    return (parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)).timestamp()
+
+
 def build_dashboard(args):
+    since = parse_since(args.since) if getattr(args, "since", None) else None
     if args.source == "fake":
         import fake_data
         store, reports, scenarios = fake_data.build()
-        return dashboard_api.Dashboard(store, reports, scenarios)
+        return dashboard_api.Dashboard(store, reports, scenarios, since=since)
     import stores
-    scenarios = file_scenarios(args.scenario_results) if args.scenario_results else None
-    return dashboard_api.Dashboard(stores.DynamoStore(args.table), S3Reports(args.bucket), scenarios)
+    scenarios = file_scenarios(args.scenario_results, since) if args.scenario_results else None
+    return dashboard_api.Dashboard(stores.DynamoStore(args.table), S3Reports(args.bucket), scenarios, since=since)
 
 
 class _Server(ThreadingHTTPServer):
@@ -140,6 +154,8 @@ def main(argv=None):
     parser.add_argument("--table", default="swarmwatch-dev-gateway", help="live: the gateway DynamoDB table")
     parser.add_argument("--bucket", default=os.environ.get("BUCKET", ""), help="live: the data bucket holding monitoring reports")
     parser.add_argument("--scenario-results", help="live: JSON written by run_scenarios.py --out")
+    parser.add_argument("--since", help="hide events logged before this: 'now' (start from a blank page) or an ISO time such as "
+                                        "2026-12-13T21:00:00Z. Nothing is deleted; the daily reports are unaffected")
     parser.add_argument("--token-file", help="file holding the token that approve/undo need (default: DASHBOARD_TOKEN)")
     args = parser.parse_args(argv)
     token = Path(args.token_file).read_text().strip() if args.token_file else os.environ.get("DASHBOARD_TOKEN", "")

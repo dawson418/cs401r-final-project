@@ -151,7 +151,7 @@ unusual alone. It is not a group the model has never seen. The host's `/__demo/d
 
 ## Dashboard (D7), December 13: built, not deployed
 
-Code in `src/dashboard/`. One page, four screens as in `docs/SPLIT.md` section 9. Run it with `make dashboard-local` (fake data, Python only) or `make dashboard-local ARGS="--source live --bucket <data bucket>"` (reads the deployed tables, AWS credentials needed).
+Code in `src/dashboard/`. One page, four screens as in `docs/SPLIT.md` section 9. Run it with `make dashboard-local` (fake data, Python only) or `make dashboard-local ARGS="--source live --bucket <data bucket>"` (reads the deployed tables, AWS credentials needed; also set `AWS_DEFAULT_REGION=us-east-2`). Add `--since now` (or an ISO time) to hide every event logged before then, for a blank page at the start of a demo; nothing is deleted, the daily reports are unaffected, and scenario results older than that are ignored until the suite is run again.
 
 | File | What it does |
 |---|---|
