@@ -96,6 +96,7 @@ class FrontEnd:
     def __init__(self, gateway, tracker, resolver=None, log_rows=False):
         self.gateway, self.tracker, self.resolver, self.log_rows = gateway, tracker, resolver or OrgResolver(), log_rows
         gateway.row_source = self._row
+        gateway.session_source = tracker.session_rows
 
     def _row(self, ip, day, counters):
         row = self.tracker.row_for(ip, day, org=self.resolver.lookup(ip))
@@ -170,7 +171,8 @@ class FrontEnd:
             return self.read_decision(ip, headers, query)
         if method == "POST" and path == "/__demo/reset":
             return self.reset_visitor(ip, headers, body)
-        matched = self.tracker.attach_http(ip, port, local_port, path, body)
+        matched = self.tracker.attach_http(ip, port, local_port, path, body, method=method,
+                                           user_agent=headers.get("user-agent"), content_type=headers.get("content-type"))
         if not matched:
             LOG.warning("request from a connection the capture did not see; its network values are unmeasured")
         return self.gateway.handle(ip, method, path, headers, body)

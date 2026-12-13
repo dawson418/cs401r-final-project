@@ -310,6 +310,7 @@ class Dashboard:
             "group_context": group_context,
             "facts": evidence_facts(event.get("evidence")),
             "has_evidence": bool(event.get("evidence")),
+            "sessions": event.get("sessions"),
             "activity": {"events_today": len(mine), "by_type": by_type, "paths": paths[:5],
                          "first_seen": min((e["ts"] for e in mine), default=None)},
         }

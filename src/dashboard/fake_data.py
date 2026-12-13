@@ -135,8 +135,12 @@ def make_events(store, now, seed=11):
     for i in range(2):
         ip = f"203.0.113.{200 + i}"
         t0 = start + timedelta(seconds=rng.randint(60, max(elapsed - 60, 61)))
+        flood = [{"ts": (t0 + timedelta(seconds=k // 12)).strftime("%H:%M:%S"), "proto": "udp", "src_port": rng.randint(1024, 65000),
+                  "dst_port": rng.randint(20000, 65000), "ttl": 128, "ja4t": None, "packets": 1, "bytes": 540, "data_bytes": 512,
+                  "flags": None, "requests": []} for k in range(25)]
         event(t0, ip, "decision", path="-", method="SCAN", decision=odd, enforced_action="monitor")
-        event(t0, ip, "review_queued", path="-", method="SCAN", decision=odd, enforced_action="monitor", evidence=odd_evidence)
+        event(t0, ip, "review_queued", path="-", method="SCAN", decision=odd, enforced_action="monitor", evidence=odd_evidence,
+              sessions={"total": 300, "rows": sorted(flood, key=lambda r: r["ts"], reverse=True)})
     # a block the model was not sure enough about to enforce on its own
     unsure = decision(GROUPS[0][1], "mass_port_scanner", 4, "block", 0.62, "security_team_digest", auto=False,
                       reasons=[f"behaves like group '{GROUPS[0][1]}' (threat 4/5, 62% match)",
@@ -149,7 +153,17 @@ def make_events(store, now, seed=11):
     event(t0, ip, "review_queued", path="/", method="GET", decision=unsure, enforced_action="monitor",
           evidence={"f_sessions": 12, "f_distinct_dst_ports": 3, "f_share_tcp": 1.0, "f_share_syn_only": 0.83, "f_share_port_443": 0.5,
                     "f_share_other_ports": 0.5, "f_mean_src_ttl": 54, "f_tcp_window": 29200, "f_http_sessions": 2,
-                    "f_distinct_http_paths": 2, "f_active_span_s": 5400, "org": "Example Cloud Hosting Ltd"})
+                    "f_distinct_http_paths": 2, "f_active_span_s": 5400, "org": "Example Cloud Hosting Ltd"},
+          sessions={"total": 12, "rows": [
+              {"ts": "07:25:11", "proto": "tcp", "src_port": 51822, "dst_port": 80, "ttl": 54, "ja4t": "29200_2-4-8-1-3_1460_7",
+               "packets": 6, "bytes": 612, "data_bytes": 214, "flags": "SYN 1 ACK 3 PSH 1 FIN 1",
+               "requests": [{"method": "GET", "path": "/", "ua": "Mozilla/5.0 zgrab/0.x", "type": None, "bytes": 0, "body": None}]},
+              {"ts": "07:25:09", "proto": "tcp", "src_port": 51810, "dst_port": 443, "ttl": 54, "ja4t": "29200_2-4-8-1-3_1460_7",
+               "packets": 1, "bytes": 60, "data_bytes": 0, "flags": "SYN 1", "requests": []},
+              {"ts": "07:10:15", "proto": "tcp", "src_port": 40220, "dst_port": 80, "ttl": 54, "ja4t": "29200_2-4-8-1-3_1460_7",
+               "packets": 7, "bytes": 934, "data_bytes": 402, "flags": "SYN 1 ACK 4 PSH 1 FIN 1",
+               "requests": [{"method": "POST", "path": "/api/v1/login", "ua": "python-requests/2.31", "type": "application/json", "bytes": 38,
+                             "body": "{\"user\": \"admin\", \"password\": \"[redacted in demo data]\"}"}]}]})
     event(start + timedelta(seconds=elapsed - 5), "203.0.113.99", "score_timeout")
     return store
 

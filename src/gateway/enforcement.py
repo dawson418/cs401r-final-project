@@ -149,11 +149,13 @@ def policy(decision):
 
 
 class Gateway:
-    def __init__(self, store, scorer, settings, defer=None, clock=time.time, row_source=None):
+    def __init__(self, store, scorer, settings, defer=None, clock=time.time, row_source=None, session_source=None):
         self.store, self.scorer, self.settings, self.defer, self.clock = store, scorer, settings, defer, clock
         # row_source(ip, day, counters) -> feature row, or None to fall back to the counters-only row. The
         # front end (src/frontend) supplies rows built from measured packets and connections.
         self.row_source = row_source
+        # session_source(ip, day) -> {"total": n, "rows": [...]}: plain session rows for a person reviewing a decision
+        self.session_source = session_source
 
     # ── main entry ──────────────────────────────────────────────────────────
     def handle(self, ip, method, path, headers, body, request_id=None):
@@ -201,7 +203,13 @@ class Gateway:
         self.store.put_decision(ctx["ip"], decision, ttl)
         self._event(ctx, "decision", decision=decision, enforced_action=action)
         if review:
-            self._event(ctx, "review_queued", decision=decision, enforced_action=action, evidence=evidence(row))
+            extra = {}
+            if self.session_source:
+                try:
+                    extra["sessions"] = self.session_source(ctx["ip"], ctx["day"])
+                except Exception:  # a missing detail must not stop the review item
+                    LOG.exception("could not read session rows")
+            self._event(ctx, "review_queued", decision=decision, enforced_action=action, evidence=evidence(row), **extra)
         return action
 
     def _enforce(self, ctx, counters):

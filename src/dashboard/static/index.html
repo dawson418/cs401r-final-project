@@ -68,6 +68,11 @@
   .rgrid dt { color: var(--ink2); }
   .rgrid dd { margin: 0; }
   .rgrid ul { margin: 0; padding-left: 1.1em; }
+  .sess { overflow-x: auto; margin-top: 12px; }
+  .sess table { font-size: 12px; }
+  .sess td, .sess th { white-space: nowrap; text-align: left; padding: 2px 10px 2px 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .sess td.req { white-space: normal; min-width: 18em; }
+  .sess .body { color: var(--ink2); word-break: break-all; }
   .empty { color: var(--ink2); padding: 10px 0; }
   .alert { display: flex; gap: 8px; align-items: baseline; }
   .refetch { opacity: .55; transition: opacity .15s; }
@@ -346,16 +351,30 @@ function reviewCard(item) {
       h("span", { class: "row", style: "margin:0" }, ok, undo)),
     h("p", { class: "rwhy", text: d.why || "The model asked for a person to look at this source." }),
     h("dl", { class: "rgrid" },
-      row("Model's group", dec.attacker_group ? `${dec.attacker_group}` : "unknown",
+      row("Group", dec.attacker_group ? `${dec.attacker_group}` : "unknown",
         dec.threat_level != null ? ` · threat ${dec.threat_level} of 5` : "", dec.attacker_type ? ` · ${String(dec.attacker_type).replace(/_/g, " ")}` : ""),
-      d.summary ? row("What that group is", d.summary) : [],
-      row("Model said", `${d.model_action || dec.action || "?"}, ${fmtPct(dec.confidence, 0)} match, unusualness ${dec.unusualness != null ? Math.round(dec.unusualness * 10) / 10 : "?"}`,
-        dec.decided_by && dec.decided_by !== "group_model" ? ` (decided by: ${String(dec.decided_by).replace(/_/g, " ")})` : ""),
-      row("Gateway did", d.gateway_did || "?"),
-      gc ? row("Group today", `${fmtInt(gc.ip_days)} IP-days on ${gc.day} (${fmtPct(gc.share, 1)} of traffic); the group's usual response is ${gc.usual_response}`) : [],
-      row("What it did", d.facts && d.facts.length ? h("ul", {}, d.facts.map((f) => h("li", { text: f }))) : h("span", { class: "sub", text: "Not recorded for this item (it was queued before behavior details were logged)." })),
-      row("Seen here today", `${act.events_today || 0} gateway event${act.events_today === 1 ? "" : "s"}${seen ? " (" + seen + ")" : ""}`, act.paths && act.paths.length ? ` · paths ${act.paths.join(", ")}` : ""),
-      dec.reasons && dec.reasons.length ? row("Model's reasons", h("ul", {}, dec.reasons.map((r) => h("li", { text: r })))) : []));
+      d.summary ? row("Description", d.summary) : [],
+      row("Decision", `${d.model_action || dec.action || "?"} · confidence ${fmtPct(dec.confidence, 0)} · unusualness ${dec.unusualness != null ? Math.round(dec.unusualness * 10) / 10 : "?"}`,
+        dec.decided_by && dec.decided_by !== "group_model" ? ` · ${String(dec.decided_by).replace(/_/g, " ")}` : ""),
+      row("Response", d.gateway_did || "?"),
+      gc ? row("Group size", `${fmtInt(gc.ip_days)} IP-days on ${gc.day} (${fmtPct(gc.share, 1)} of traffic); usual response ${gc.usual_response}`) : [],
+      row("Actions", d.facts && d.facts.length ? h("ul", {}, d.facts.map((f) => h("li", { text: f }))) : h("span", { class: "sub", text: "Not recorded for this item (it was queued before behavior details were logged)." })),
+      row("Events today", `${act.events_today || 0} gateway event${act.events_today === 1 ? "" : "s"}${seen ? " (" + seen + ")" : ""}`, act.paths && act.paths.length ? ` · paths ${act.paths.join(", ")}` : "")),
+    sessionTable(d.sessions));
+}
+
+function sessionTable(sessions) {
+  if (!sessions || !sessions.rows || !sessions.rows.length) return h("p", { class: "sub", text: "Sessions: not recorded for this item." });
+  const cell = (v, cls) => h("td", { class: cls || "" }, v == null || v === "" ? "–" : String(v));
+  const requests = (r) => h("td", { class: "req" }, r.requests.length ? r.requests.map((q) => h("div", {},
+    h("b", { text: `${q.method || ""} ${q.path || ""}`.trim() }), q.ua ? h("span", { class: "sub", text: "  " + q.ua }) : null,
+    q.bytes ? h("span", { class: "sub", text: `  ${q.type ? q.type + " " : ""}${q.bytes} B` }) : null,
+    q.body ? h("div", { class: "body", text: q.body }) : null)) : "–");
+  return h("div", { class: "sess" },
+    h("p", { class: "sub", text: `Sessions, newest first (${sessions.rows.length} of ${fmtInt(sessions.total)})` }),
+    h("table", {}, h("thead", {}, h("tr", {}, ["Time", "Proto", "Src port", "Dst port", "TTL", "TCP fingerprint", "Pkts", "Bytes", "Flags", "Request"].map((c) => h("th", { text: c })))),
+      h("tbody", {}, sessions.rows.map((r) => h("tr", {}, cell(r.ts), cell(r.proto), cell(r.src_port), cell(r.dst_port), cell(r.ttl), cell(r.ja4t),
+        cell(r.packets), cell(r.bytes), cell(r.flags), requests(r))))));
 }
 
 async function review(item, verdict) {

@@ -282,3 +282,19 @@ def test_review_events_log_the_behavior_evidence_and_group_summary_but_no_addres
     evidence = event["evidence"]
     assert evidence["f_sessions"] >= 1 and all(isinstance(v, (int, float, str)) for v in evidence.values())
     assert "203.0.113.91" not in json.dumps(evidence) and "/probe" not in json.dumps(evidence)
+
+
+def test_review_events_include_the_session_rows_when_the_front_end_supplies_them():
+    gw, store, _, _ = make(scorer=Fixed(attacker_type="new_pattern", action="monitor", notify="analyst_review", threat_level=2))
+    gw.session_source = lambda ip, day: {"total": 3, "rows": [{"ts": "10:00:00", "proto": "udp", "dst_port": 5060}]}
+    gw.handle("203.0.113.92", "GET", "/x", {}, b"")
+    event = next(e for e in store.events("2027-01-15") if e["type"] == "review_queued")
+    assert event["sessions"] == {"total": 3, "rows": [{"ts": "10:00:00", "proto": "udp", "dst_port": 5060}]}
+    # a failing source must not stop the review item
+    gw2, store2, _, _ = make(scorer=Fixed(attacker_type="new_pattern", action="monitor", notify="analyst_review", threat_level=2))
+    def broken(ip, day):
+        raise RuntimeError("boom")
+    gw2.session_source = broken
+    gw2.handle("203.0.113.93", "GET", "/x", {}, b"")
+    event2 = next(e for e in store2.events("2027-01-15") if e["type"] == "review_queued")
+    assert "sessions" not in event2

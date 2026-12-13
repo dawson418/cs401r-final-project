@@ -325,3 +325,17 @@ def test_evidence_facts_are_plain_sentences_and_skip_what_is_zero():
     assert "Sent 5 web requests across 1 distinct path" in facts and "2 MCP sessions" in facts
     assert "Aimed at: MCP ports 100%" in facts and "Active over 2.0 h" in facts and facts[-1] == "Network owner: Example Net"
     assert dashboard_api.evidence_facts(None) == [] and dashboard_api.evidence_facts({}) == []
+
+
+def test_review_detail_passes_the_session_rows_through_and_old_items_have_none():
+    store, dash = make()
+    items = {i["ip"]: i for i in dash.review_queue()["items"]}
+    sessions = items["203.0.113.200"]["detail"]["sessions"]
+    assert sessions["total"] == 300 and len(sessions["rows"]) == 25 and sessions["rows"][0]["proto"] == "udp"
+    web = items["203.0.113.210"]["detail"]["sessions"]
+    assert any(r["requests"] and r["requests"][0]["method"] == "POST" for r in web["rows"])
+    store.log_event({"ts": "2026-12-13T15:00:00.000Z", "event_date": "2026-12-13", "request_id": "old2", "ip": "203.0.113.251",
+                     "type": "review_queued", "method": "GET", "path": "/mcp", "decision": {"action": "monitor", "notify": "analyst_review"}})
+    old = next(i for i in dash.review_queue()["items"] if i["ip"] == "203.0.113.251")
+    assert old["detail"]["sessions"] is None
+    assert "sessions" not in dash.feed()["events"][0]          # the feed stays small: sessions are only in the queue detail
