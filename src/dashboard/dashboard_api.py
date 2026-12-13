@@ -83,19 +83,19 @@ def evidence_facts(ev):
     n, ports = ev.get("f_sessions"), ev.get("f_distinct_dst_ports")
     if n:
         facts.append(f"{round(n)} connection{'s' if round(n) != 1 else ''} today" +
-                     (f", to {round(ports)} different port{'s' if round(ports) != 1 else ''}" if ports else ""))
+                     (f", {round(ports)} port{'s' if round(ports) != 1 else ''}" if ports else ""))
     mix = [f"{name} {_pct(ev[key])}" for key, name in (("f_share_tcp", "TCP"), ("f_share_udp", "UDP"), ("f_share_icmp", "ICMP"))
            if ev.get(key)]
     if mix:
         facts.append("Protocols: " + ", ".join(mix))
     if ev.get("f_share_syn_only"):
-        facts.append(f"{_pct(ev['f_share_syn_only'])} of connections were bare SYN probes that never completed")
+        facts.append(f"{_pct(ev['f_share_syn_only'])} of connections were SYN-only (never completed)")
     if ev.get("f_http_sessions"):
         paths = round(ev.get("f_distinct_http_paths") or 0)
-        facts.append(f"Sent {round(ev['f_http_sessions'])} web request{'s' if round(ev['f_http_sessions']) != 1 else ''}" +
-                     (f" across {paths} distinct path{'s' if paths != 1 else ''}" if paths else ""))
+        facts.append(f"{round(ev['f_http_sessions'])} web request{'s' if round(ev['f_http_sessions']) != 1 else ''}" +
+                     (f", {paths} distinct path{'s' if paths != 1 else ''}" if paths else ""))
     elif n:
-        facts.append("Never sent a web request")
+        facts.append("No web requests")
     if ev.get("f_mcp_sessions"):
         facts.append(f"{round(ev['f_mcp_sessions'])} MCP session{'s' if round(ev['f_mcp_sessions']) != 1 else ''}")
     targeted = [f"{name} {_pct(ev[key])}" for key, name in (
@@ -103,35 +103,35 @@ def evidence_facts(ev):
         ("f_share_sip", "SIP"), ("f_share_database", "database ports"), ("f_share_port_443", "port 443"),
         ("f_share_web_alt_ports", "alternate web ports"), ("f_share_other_ports", "other ports")) if ev.get(key)]
     if targeted:
-        facts.append("Aimed at: " + ", ".join(targeted))
+        facts.append("Ports: " + ", ".join(targeted))
     look = []
     if ev.get("f_mean_src_ttl"):
-        look.append(f"TTL about {round(ev['f_mean_src_ttl'])}")
+        look.append(f"TTL ~{round(ev['f_mean_src_ttl'])}")
     if ev.get("f_tcp_window"):
         look.append(f"TCP window {round(ev['f_tcp_window'])}")
     if ev.get("f_mean_bytes") is not None and n:
-        look.append(f"about {round(ev['f_mean_bytes'])} bytes per connection")
+        look.append(f"~{round(ev['f_mean_bytes'])} bytes per connection")
     if look:
-        facts.append("Looks like: " + ", ".join(look))
+        facts.append("Network: " + ", ".join(look))
     if ev.get("f_active_span_s"):
-        facts.append(f"Active over {_duration(ev['f_active_span_s'])}")
+        facts.append(f"Active for {_duration(ev['f_active_span_s'])}")
     if ev.get("org"):
-        facts.append(f"Network owner: {ev['org']}")
+        facts.append(f"Owner: {ev['org']}")
     return facts
 
 
 def reason_for_review(decision):
     """Why the model asked for a person, in a sentence."""
     if not decision:
-        return "The model asked for a person to look at this source."
+        return "Flagged for review."
     if decision.get("action") == "block" and decision.get("auto") is False:
-        return (f"The model wanted to block this source, but its confidence ({_pct(decision.get('confidence') or 0)}) is "
-                "below the bar for blocking on its own, so the request was let through and held for a person.")
+        return (f"The model wanted to block this source but was only {_pct(decision.get('confidence') or 0)} confident, "
+                "below the level needed to block automatically. The request was allowed and queued for review.")
     if decision.get("notify") == "analyst_review":
         u = decision.get("unusualness")
-        return ("This behavior is unusual" + (f": more unusual than {u:g}% of the attackers the model was trained on" if u is not None else "") +
-                ". Unusual is not the same as malicious, so the model did not block; it let the request through and asked for a person.")
-    return "The model asked for a person to look at this source."
+        return ("Very unusual traffic" + (f", rarer than {u:g}% of the training data" if u is not None else "") +
+                ". Nothing says it is malicious, so it was allowed and flagged for review.")
+    return "Flagged for review."
 
 
 class Dashboard:
@@ -206,11 +206,10 @@ class Dashboard:
                 "new_pattern_alert": bool(report["drift"].get("new_pattern_alert")),
                 "drift_level": report["drift"].get("level"),
             },
-            "note": ("Counts come from the gateway's event log for this UTC day. The log records decisions and "
-                     "refusals, not every request, so 'visitors scored' is the number of distinct sources the model "
-                     "decided on." + ("" if self.since is None else
-                                      f" Showing activity since {datetime.fromtimestamp(self.since, timezone.utc):%H:%M} UTC; "
-                                      "earlier events are hidden, not deleted.")),
+            "note": ("Counts are from the demo server's event log for this UTC day. It logs decisions and blocks, not every "
+                     "request, so 'sources scored' is the number of distinct IPs scored." + ("" if self.since is None else
+                                      f" Showing events since {datetime.fromtimestamp(self.since, timezone.utc):%H:%M} UTC. "
+                                      "Earlier events are hidden, not deleted.")),
         }
 
     # ── screen 2: attacker groups ───────────────────────────────────────────
@@ -306,7 +305,7 @@ class Dashboard:
             "why": reason_for_review(decision),
             "summary": decision.get("group_summary"),
             "model_action": decision.get("action"),
-            "gateway_did": "monitored (not blocked)" if held else (event.get("enforced_action") or decision.get("action")),
+            "gateway_did": "monitor (not blocked)" if held else (event.get("enforced_action") or decision.get("action")),
             "group_context": group_context,
             "facts": evidence_facts(event.get("evidence")),
             "has_evidence": bool(event.get("evidence")),
@@ -325,7 +324,7 @@ class Dashboard:
         return 200, {"ip": ip, "cached_decision": _decision_view(self.store.get_decision(ip)),
                      "events": [_event_view(e) for e in history[:50]],
                      "note": None if history or self.store.get_decision(ip) else
-                     "No gateway activity for this address in the last two UTC days."}
+                     "No events for this IP in the last two UTC days."}
 
     def review(self, request_id, ip_text, verdict, reviewer):
         """Approve keeps the model's decision. Undo drops the cached decision so the next request is scored again."""
@@ -371,9 +370,8 @@ class Dashboard:
                 "scenarios": scenarios,
                 "scenario_pass": {"passed": len(passed), "counted": len(counted)} if scenarios else None,
                 "time_to_block": self.time_to_block(),
-                "note": ("Grades use GreyNoise's verdicts as the reference only; GreyNoise never feeds a decision. "
-                         "'Unusual IP-days' are the ones the model ranks in its top 0.5% of unusualness, the share an "
-                         "analyst would be asked to look at.")}
+                "note": ("GreyNoise verdicts are used only to grade results, never to make decisions. 'Flagged for review' "
+                         "IP-days are the 0.5% the model rates most unusual.")}
 
     def time_to_block(self, day=None):
         """For each source that was first seen and then blocked today: seconds from its first logged event to the block."""

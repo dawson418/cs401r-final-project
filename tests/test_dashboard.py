@@ -296,13 +296,13 @@ def test_review_items_carry_why_the_group_what_it_did_and_what_else_was_seen():
     items = {i["ip"]: i for i in dash.review_queue()["items"]}
     unusual, held = items["203.0.113.200"], items["203.0.113.210"]
     d = unusual["detail"]
-    assert "more unusual than 99.8%" in d["why"] and "did not block" in d["why"]
+    assert "rarer than 99.8%" in d["why"] and "flagged for review" in d["why"]
     assert d["summary"].startswith("Sends UDP datagrams") and d["gateway_did"] == "monitor"
     assert d["group_context"]["ip_days"] > 0 and d["group_context"]["usual_response"] == "monitor"
-    assert d["has_evidence"] and "Never sent a web request" in d["facts"] and "Protocols: UDP 100%" in d["facts"]
+    assert d["has_evidence"] and "No web requests" in d["facts"] and "Protocols: UDP 100%" in d["facts"]
     assert d["activity"]["events_today"] == 2 and d["activity"]["by_type"] == {"decision": 1, "review_queued": 1}
     h = held["detail"]
-    assert "wanted to block" in h["why"] and "62%" in h["why"] and h["gateway_did"] == "monitored (not blocked)"
+    assert "wanted to block" in h["why"] and "62%" in h["why"] and h["gateway_did"] == "monitor (not blocked)"
     assert h["activity"]["paths"] == ["/"]
 
 
@@ -320,10 +320,10 @@ def test_evidence_facts_are_plain_sentences_and_skip_what_is_zero():
     facts = dashboard_api.evidence_facts({"f_sessions": 1, "f_distinct_dst_ports": 1, "f_share_tcp": 1.0, "f_share_udp": 0.0,
                                           "f_http_sessions": 5, "f_distinct_http_paths": 1, "f_mcp_sessions": 2,
                                           "f_share_mcp_ports": 1.0, "f_active_span_s": 7200, "org": "Example Net"})
-    assert facts[0] == "1 connection today, to 1 different port"
+    assert facts[0] == "1 connection today, 1 port"
     assert "Protocols: TCP 100%" in facts and not any("UDP" in f for f in facts)
-    assert "Sent 5 web requests across 1 distinct path" in facts and "2 MCP sessions" in facts
-    assert "Aimed at: MCP ports 100%" in facts and "Active over 2.0 h" in facts and facts[-1] == "Network owner: Example Net"
+    assert "5 web requests, 1 distinct path" in facts and "2 MCP sessions" in facts
+    assert "Ports: MCP ports 100%" in facts and "Active for 2.0 h" in facts and facts[-1] == "Owner: Example Net"
     assert dashboard_api.evidence_facts(None) == [] and dashboard_api.evidence_facts({}) == []
 
 
