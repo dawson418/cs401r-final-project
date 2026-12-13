@@ -81,3 +81,43 @@ output "model_monitor_function" {
   description = "Daily model monitoring Lambda"
   value       = module.monitoring.function_name
 }
+
+output "gateway_url" {
+  description = "Public URL of the demo MCP gateway; the MCP server is at <url>/mcp"
+  value       = module.gateway.api_url
+}
+
+output "gateway_function" {
+  description = "Gateway Lambda name"
+  value       = module.gateway.function_name
+}
+
+output "gateway_table_name" {
+  description = "DynamoDB table with the gateway's decisions, live activity, and event log"
+  value       = module.gateway.table_name
+}
+
+output "gateway_token_secret_name" {
+  description = "Secrets Manager secret holding the demo MCP bearer token"
+  value       = module.gateway.token_secret_name
+}
+
+output "frontend_host_ip" {
+  description = "Public IP of the demo front-end host (empty unless frontend_enabled)"
+  value       = one(module.frontend_host[*].host_public_ip)
+}
+
+output "frontend_sender_ip" {
+  description = "Public IP of the demo traffic sender (empty unless frontend_enabled)"
+  value       = one(module.frontend_host[*].sender_public_ip)
+}
+
+output "frontend_sender_source_addresses" {
+  description = "Local addresses on the sender for the simulator's --sources flag, primary first (empty unless frontend_enabled)"
+  value       = one(module.frontend_host[*].sender_source_addresses)
+}
+
+output "daily_refresh_state_machine_arn" {
+  description = "Step Functions state machine that runs the nightly data refresh"
+  value       = module.daily_refresh.state_machine_arn
+}

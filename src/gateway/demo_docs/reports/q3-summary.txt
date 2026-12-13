@@ -1,0 +1,6 @@
+Q3 Summary (fictional)
+----------------------
+Revenue: 4.2M (up 4.2% quarter over quarter)
+Support tickets closed: 1,318
+Uptime: 99.95%
+Headline: the demo company shipped its fictional v2 dashboard on schedule.

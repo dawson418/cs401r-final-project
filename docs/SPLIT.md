@@ -117,7 +117,7 @@ Full details are in `docs/04_ml_experiment_log.md`. Data covers November 12 to D
 
 **Status (December 12, 2026): H1–H9 are built and running.** Results: `docs/05_evaluation.md`. Model card: `docs/06_model_card.md`. How to run it: `docs/RUNBOOK.md` section 10. Differences from the plan above:
 - H8 monitoring is a Lambda with CloudWatch alarms, not SageMaker Model Monitor.
-- H8 sees a new day only once D2 rebuilds the curated table and features daily.
+- H8 sees a new day once the nightly refresh (D2, deployed December 13) has rebuilt the curated table and features; the refresh runs at 02:00 UTC and monitoring at 07:00 UTC.
 
 ### Dawson: data, enforcement, and demo system
 
@@ -131,6 +131,18 @@ Full details are in `docs/04_ml_experiment_log.md`. Data covers November 12 to D
 | D6 | Attack simulator and scenario test suite (section 8), replaying the real recon sequence | A results table of expected vs actual outcomes for each scenario |
 | D7 | Dashboard (four screens, section 9) | Shows decisions and impact live during the demo |
 | D8 | Cost estimate (AWS Pricing Calculator) and scaling write-up | In `docs/` |
+
+**Status (December 13, 2026): D1, D2 and D7 are done; D3-D6 run on a custom front end deployed in AWS; D8 is drafted; the AWS API Gateway is not deployed.** Details follow.
+- **D1:** the curated table and features run through December 13 (the old "data stops at December 5" note is out of date; the "18 sessions" for sensor 1 came from an older snapshot, see `docs/07_frontend.md`).
+- **D2:** a nightly Step Functions refresh (02:00 UTC) is deployed and was run once by hand on December 13 (8 min 16 s, succeeded). `docs/08_daily_refresh.md`. Only feature set v3 is refreshed.
+- **D7:** the dashboard is built and runs on a laptop (`make dashboard-local`), not hosted. `docs/07_frontend.md`.
+- **D8:** `docs/09_cost_and_scaling.md`; its ML lines are provisional until Hayden's work is final.
+- **Front end:** instead of API Gateway, the demo uses an nginx plus packet-capture front end on EC2 that measures the TCP values (TTL, window, MSS, source ports) the model needs and that a gateway cannot see. The enforcement code is the same. `docs/07_frontend.md`, `docs/10_demo_script.md`. On the real host scenarios 1-5 and 7 pass; **scenario 6 fails** and is waiting on a decision with Hayden.
+
+Original December 12 note: D3, D4, D5 and D6 were written and unit-tested locally. Code is in `src/gateway/` (demo MCP server, payload check, enforcement, Lambda handler) and `src/simulator/` (scenario suite); the Terraform module is `infrastructure/modules/gateway` (wired into the dev environment, validated in a scratch copy, never applied). Run it with `make gateway-local` and `make simulate`; details in `docs/RUNBOOK.md` section 11. Differences from the plan above:
+- The demo MCP server, enforcement, and payload check run in one Lambda behind an API Gateway HTTP API. State (cached decisions, live activity, rate limits, events) is one DynamoDB table.
+- Non-block decisions are cached for 60 seconds, not 24 hours, and are scored again when the IP's MCP activity changes. A block is cached for 24 hours. Section 6 suggested one 24-hour cache; that would let a recon sequence's harmless-looking first request lock in "allow".
+- The scenario suite passes against a fake scorer. The December 12 live-endpoint pass came from zero-filled network values and is superseded by the December 13 result above. A gateway cannot supply the model's TTL, TCP-fingerprint, or network-owner features; what that changes is in `docs/RUNBOOK.md` section 11.
 
 ### Shared
 

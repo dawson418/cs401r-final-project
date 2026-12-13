@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SwarmWatch dashboard</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink2: #666666; --grid: #e7e7e7; --axis: #c2c2c2;
+    --ring: rgba(11,11,11,0.10); --s1: #257de0; --s2: #f47230; --s3: #00b894;
+    --good: #006c10; --warn: #8a5a00; --crit: #b3282a; --wash: rgba(37,125,224,0.08);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c; --grid: #303030; --axis: #474747;
+      --ring: rgba(255,255,255,0.10); --s1: #338ced; --s2: #e76624; --s3: #00a888;
+      --good: #53c556; --warn: #fbb315; --crit: #eb6263; --wash: rgba(51,140,237,0.14);
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { padding: 18px 28px 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+  h1 { font-size: 20px; margin: 0; font-weight: 650; }
+  .sub { color: var(--ink2); }
+  .spacer { flex: 1; }
+  .status { color: var(--ink2); font-size: 12px; }
+  nav { padding: 12px 28px 0; display: flex; gap: 4px; border-bottom: 1px solid var(--grid); flex-wrap: wrap; }
+  nav button { background: none; border: 0; padding: 8px 14px; font: inherit; color: var(--ink2); cursor: pointer; border-bottom: 2px solid transparent; }
+  nav button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--s1); font-weight: 600; }
+  nav button:hover { background: var(--wash); }
+  main { padding: 20px 28px 48px; max-width: 1280px; }
+  [hidden] { display: none !important; }
+  h2 { font-size: 15px; margin: 0 0 4px; font-weight: 650; }
+  .card { background: var(--surface); border: 1px solid var(--ring); border-radius: 8px; padding: 16px 18px; margin-bottom: 16px; }
+  .cap { color: var(--ink2); font-size: 12px; margin: 0 0 10px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .tile { background: var(--surface); border: 1px solid var(--ring); border-radius: 8px; padding: 12px 14px; }
+  .tile .v { font-size: 28px; font-weight: 650; line-height: 1.15; }
+  .tile .l { color: var(--ink2); font-size: 12px; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: var(--ink2); font-weight: 500; border-bottom: 1px solid var(--axis); padding: 6px 8px; }
+  td { padding: 6px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--axis); font-size: 12px; white-space: nowrap; }
+  .tag.stop { border-color: var(--crit); color: var(--crit); }
+  .tag.ok { border-color: var(--good); color: var(--good); }
+  .tag.warn { border-color: var(--warn); color: var(--warn); }
+  button.act, button.go { font: inherit; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--axis); background: var(--surface); color: var(--ink); cursor: pointer; }
+  button.act:hover, button.go:hover { background: var(--wash); }
+  button.go { background: var(--s1); border-color: var(--s1); color: #fff; }
+  input[type=text], input[type=password] { font: inherit; padding: 5px 9px; border-radius: 6px; border: 1px solid var(--axis); background: var(--surface); color: var(--ink); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  svg text { fill: var(--ink2); font: 11px system-ui, sans-serif; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--ink2); margin: 0 0 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  #tip { position: fixed; pointer-events: none; background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; padding: 6px 9px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.18); display: none; z-index: 10; max-width: 280px; }
+  #tip b { font-size: 13px; }
+  details { margin-top: 8px; color: var(--ink2); font-size: 12px; }
+  .brief { border-left: 3px solid var(--s2); padding: 2px 12px; margin: 10px 0; }
+  .empty { color: var(--ink2); padding: 10px 0; }
+  .alert { display: flex; gap: 8px; align-items: baseline; }
+  .refetch { opacity: .55; transition: opacity .15s; }
+  @media (forced-colors: active) { .tag { border-color: CanvasText; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>SwarmWatch</h1>
+  <span class="sub">Decisions made by the model, and what they stopped</span>
+  <span class="spacer"></span>
+  <span class="status" id="status">loading…</span>
+</header>
+<nav role="tablist" id="tabs">
+  <button role="tab" aria-selected="true" data-tab="overview">Overview</button>
+  <button role="tab" aria-selected="false" data-tab="groups">Attacker groups</button>
+  <button role="tab" aria-selected="false" data-tab="live">Live response</button>
+  <button role="tab" aria-selected="false" data-tab="impact">Impact</button>
+</nav>
+<main>
+  <section id="overview">
+    <div class="tiles" id="tiles"></div>
+    <div class="grid2">
+      <div class="card"><h2>Gateway activity by hour (UTC)</h2><p class="cap">Requests refused vs. legitimate requests served today.</p>
+        <div class="legend"><span><i style="background:var(--s1)"></i>Refused</span><span><i style="background:var(--s2)"></i>Served to authenticated clients</span></div>
+        <div id="hourly"></div><div id="hourly-table"></div></div>
+      <div class="card"><h2>Honeypot model, latest daily report</h2><p class="cap">What the model saw across all honeypot traffic.</p><div id="honeypot"></div></div>
+    </div>
+    <p class="cap" id="overview-note"></p>
+  </section>
+
+  <section id="groups" hidden>
+    <div class="card"><h2>Attacker groups in the latest daily report</h2><p class="cap" id="groups-cap"></p>
+      <div id="groups-chart"></div><div id="groups-table"></div></div>
+    <div class="card"><h2>New-pattern briefs</h2><p class="cap">Written by an AI model from the model's own decisions when a group surges. No addresses are included.</p><div id="briefs"></div></div>
+    <div class="card"><h2>Groups the gateway decided on today</h2><div id="live-groups"></div></div>
+  </section>
+
+  <section id="live" hidden>
+    <div class="grid2">
+      <div class="card"><h2>Review queue</h2><p class="cap">Decisions the model wants a person to look at. Approve keeps its decision; Undo clears the cached decision so the next request is scored again.</p>
+        <div class="row" id="token-row" hidden><label for="tok">Dashboard token</label><input type="password" id="tok" autocomplete="off"></div>
+        <div id="queue"></div></div>
+      <div class="card"><h2>Look up an address</h2><p class="cap">The cached decision and recent gateway events for one source.</p>
+        <form class="row" id="lookup-form"><input type="text" id="lookup-ip" placeholder="203.0.113.7" aria-label="IP address" size="22"><button class="go" type="submit">Look up</button></form>
+        <div id="lookup-out"></div></div>
+    </div>
+    <div class="card"><h2>Live response feed</h2><p class="cap">Newest first, refreshed every few seconds.</p><div id="feed"></div></div>
+  </section>
+
+  <section id="impact" hidden>
+    <div class="tiles" id="impact-tiles"></div>
+    <div class="grid2" id="impact-charts"></div>
+    <div class="card"><h2>Scenario suite</h2><p class="cap">Expected and actual outcomes of the staged attacks (docs/SPLIT.md section 8).</p><div id="scenarios"></div></div>
+    <p class="cap" id="impact-note"></p>
+  </section>
+</main>
+<div id="tip" role="status"></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+const state = { tab: "overview", token: "", writeNeedsToken: false, timer: null };
+
+// ── small DOM helpers (everything from the API goes through textContent) ──
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") el.className = v; else if (k === "text") el.textContent = v; else el.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) if (kid != null) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  return el;
+}
+function svg(tag, attrs, ...kids) {
+  const el = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v);
+  for (const kid of kids.flat()) if (kid != null) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  return el;
+}
+const fmtInt = (n) => (n == null ? "–" : Math.round(n).toLocaleString());
+const fmtPct = (x, d = 1) => (x == null ? "–" : (x * 100).toFixed(d) + "%");
+const clock = (ts) => (ts || "").slice(11, 19);
+
+async function api(path, opts) {
+  const res = await fetch(path, opts);
+  if (!res.ok && res.status !== 400 && res.status !== 404) throw new Error(path + " " + res.status);
+  return { status: res.status, data: await res.json() };
+}
+
+// ── tooltip ──
+const tip = $("tip");
+function showTip(ev, lines) {
+  tip.replaceChildren(...lines.map((l, i) => (i === 0 ? h("div", {}, h("b", { text: l })) : h("div", { text: l }))));
+  tip.style.display = "block";
+  const x = Math.min(ev.clientX + 14, window.innerWidth - tip.offsetWidth - 8);
+  tip.style.left = Math.max(8, x) + "px";
+  tip.style.top = Math.max(8, ev.clientY - tip.offsetHeight - 10) + "px";
+}
+const hideTip = () => { tip.style.display = "none"; };
+
+// ── charts ──
+function niceMax(v) { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); const f = v / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p; }
+
+function stackedColumns(host, rows, keys, colors, labels, xLabel) {
+  const W = 560, H = 210, L = 38, B = 24, T = 8, R = 6;
+  const max = niceMax(Math.max(1, ...rows.map((r) => keys.reduce((s, k) => s + r[k], 0))));
+  const sx = (W - L - R) / rows.length, sy = (H - B - T) / max;
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", role: "img", "aria-label": "Stacked columns by hour" });
+  for (let i = 0; i <= 4; i++) {
+    const y = H - B - (max * i / 4) * sy;
+    root.append(svg("line", { x1: L, x2: W - R, y1: y, y2: y, stroke: "var(--grid)" }), svg("text", { x: L - 6, y: y + 4, "text-anchor": "end" }, fmtInt(max * i / 4)));
+  }
+  rows.forEach((r, i) => {
+    const bw = Math.min(18, sx - 4), x = L + i * sx + (sx - bw) / 2;
+    let y = H - B;
+    keys.forEach((k, j) => {
+      const hgt = r[k] * sy;
+      if (hgt <= 0) return;
+      y -= hgt;
+      root.append(svg("rect", { x, y: y + (j > 0 ? 0 : 0), width: bw, height: Math.max(hgt - (j < keys.length - 1 ? 2 : 0), 1), rx: 3, fill: colors[j] }));
+    });
+    const hit = svg("rect", { x: L + i * sx, y: T, width: sx, height: H - B - T, fill: "transparent", tabindex: 0 });
+    const lines = () => [String(r.hour).padStart(2, "0") + ":00 UTC", ...keys.map((k, j) => `${labels[j]}: ${fmtInt(r[k])}`)];
+    hit.addEventListener("pointermove", (e) => showTip(e, lines()));
+    hit.addEventListener("pointerleave", hideTip);
+    hit.addEventListener("focus", () => { const b = hit.getBoundingClientRect(); showTip({ clientX: b.x, clientY: b.y + 20 }, lines()); });
+    hit.addEventListener("blur", hideTip);
+    root.append(hit);
+    if (i % 3 === 0) root.append(svg("text", { x: L + i * sx + sx / 2, y: H - 8, "text-anchor": "middle" }, String(r.hour).padStart(2, "0")));
+  });
+  root.append(svg("line", { x1: L, x2: W - R, y1: H - B, y2: H - B, stroke: "var(--axis)" }));
+  host.replaceChildren(root);
+}
+
+function lineChart(host, points, o) {
+  // points: [{x: "2026-12-01", y: number|null}]; o: {title, fmt, target:{value,label}, min, max, marks:[x]}
+  const W = 520, H = 190, L = 44, B = 24, T = 10, R = 74;
+  const ys = points.map((p) => p.y).filter((v) => v != null);
+  if (!ys.length) { host.replaceChildren(h("div", { class: "empty", text: "No data yet." })); return; }
+  const lo = o.min ?? 0, hi = o.max ?? niceMax(Math.max(...ys, o.target ? o.target.value : 0) * 1.1);
+  const sx = (W - L - R) / Math.max(points.length - 1, 1), sy = (H - B - T) / (hi - lo || 1);
+  const X = (i) => L + i * sx, Y = (v) => H - B - (v - lo) * sy;
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", role: "img", "aria-label": o.title });
+  for (let i = 0; i <= 4; i++) {
+    const v = lo + (hi - lo) * i / 4;
+    root.append(svg("line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: "var(--grid)" }), svg("text", { x: L - 6, y: Y(v) + 4, "text-anchor": "end" }, o.fmt(v)));
+  }
+  if (o.target) {
+    root.append(svg("line", { x1: L, x2: W - R, y1: Y(o.target.value), y2: Y(o.target.value), stroke: "var(--ink2)", "stroke-dasharray": "4 4" }),
+      svg("text", { x: W - R + 6, y: Y(o.target.value) + 4 }, o.target.label));
+  }
+  let d = "", pen = false;
+  points.forEach((p, i) => { if (p.y == null) { pen = false; return; } d += (pen ? "L" : "M") + X(i) + " " + Y(p.y); pen = true; });
+  root.append(svg("path", { d, fill: "none", stroke: "var(--s1)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+  const marks = new Set(o.marks || []);
+  points.forEach((p, i) => { if (marks.has(p.x) && p.y != null) root.append(svg("circle", { cx: X(i), cy: Y(p.y), r: 5, fill: "var(--s2)", stroke: "var(--surface)", "stroke-width": 2 })); });
+  const last = [...points.keys()].reverse().find((i) => points[i].y != null);
+  if (last != null) {
+    root.append(svg("circle", { cx: X(last), cy: Y(points[last].y), r: 4, fill: "var(--s1)", stroke: "var(--surface)", "stroke-width": 2 }),
+      svg("text", { x: X(last) + 8, y: Y(points[last].y) - 8, style: "fill:var(--ink);font-weight:600" }, o.fmt(points[last].y)));
+  }
+  [0, Math.floor(points.length / 2), points.length - 1].forEach((i) => { if (points[i]) root.append(svg("text", { x: X(i), y: H - 8, "text-anchor": i === 0 ? "start" : i === points.length - 1 ? "end" : "middle" }, points[i].x.slice(5))); });
+  const cross = svg("line", { y1: T, y2: H - B, stroke: "var(--axis)", visibility: "hidden" });
+  root.append(cross);
+  const hit = svg("rect", { x: L, y: T, width: W - L - R, height: H - B - T, fill: "transparent", tabindex: 0 });
+  const at = (clientX) => { const b = root.getBoundingClientRect(); const px = (clientX - b.left) * (W / b.width); return Math.max(0, Math.min(points.length - 1, Math.round((px - L) / sx))); };
+  const show = (i, e) => { cross.setAttribute("x1", X(i)); cross.setAttribute("x2", X(i)); cross.setAttribute("visibility", "visible");
+    showTip(e, [points[i].x, `${o.title}: ${points[i].y == null ? "–" : o.fmt(points[i].y)}`, ...(marks.has(points[i].x) ? ["New-pattern alert fired"] : [])]); };
+  hit.addEventListener("pointermove", (e) => show(at(e.clientX), e));
+  hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
+  root.append(hit);
+  host.replaceChildren(root);
+}
+
+function hbars(host, rows) {
+  // rows: [{label, value, note}] sorted desc; one hue, value labelled at the end of each bar
+  const rowH = 26, L = 250, R = 90, W = 640, H = rows.length * rowH + 8;
+  const max = Math.max(1, ...rows.map((r) => r.value));
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", role: "img", "aria-label": "IP-days by attacker group" });
+  rows.forEach((r, i) => {
+    const y = 4 + i * rowH, w = Math.max(2, (W - L - R) * r.value / max);
+    const lab = r.label.length > 38 ? r.label.slice(0, 37) + "…" : r.label;
+    root.append(svg("text", { x: L - 8, y: y + 15, "text-anchor": "end", style: "fill:var(--ink)" }, lab),
+      svg("rect", { x: L, y: y + 3, width: w, height: 16, rx: 4, fill: "var(--s1)" }),
+      svg("text", { x: L + w + 6, y: y + 15 }, fmtInt(r.value)));
+    const hit = svg("rect", { x: 0, y, width: W, height: rowH, fill: "transparent", tabindex: 0 });
+    hit.addEventListener("pointermove", (e) => showTip(e, [r.label, ...r.note]));
+    hit.addEventListener("pointerleave", hideTip);
+    hit.addEventListener("focus", () => { const b = hit.getBoundingClientRect(); showTip({ clientX: b.x + 40, clientY: b.y + 20 }, [r.label, ...r.note]); });
+    hit.addEventListener("blur", hideTip);
+    root.append(hit);
+  });
+  root.append(svg("line", { x1: L, x2: L, y1: 0, y2: H, stroke: "var(--axis)" }));
+  host.replaceChildren(root);
+}
+
+function table(cols, rows, empty) {
+  if (!rows.length) return h("div", { class: "empty", text: empty || "Nothing yet." });
+  return h("table", {}, h("thead", {}, h("tr", {}, cols.map((c) => h("th", { class: c.num ? "n" : "", text: c.label })))),
+    h("tbody", {}, rows.map((r) => h("tr", {}, cols.map((c) => { const v = c.cell(r); return h("td", { class: c.num ? "n" : (c.mono ? "mono" : "") }, v); })))));
+}
+const tag = (text, kind) => h("span", { class: "tag " + (kind || ""), text });
+
+// ── screens ──
+function tile(value, label) { return h("div", { class: "tile" }, h("div", { class: "v", text: value }), h("div", { class: "l", text: label })); }
+
+async function loadOverview() {
+  const { data } = await api("/api/overview");
+  const t = data.tiles;
+  $("tiles").replaceChildren(
+    tile(fmtInt(t.visitors_scored), "visitors scored by the model today"),
+    tile(fmtInt(t.attackers_stopped), "attackers blocked today"),
+    tile(fmtInt(t.requests_refused), "requests refused today"),
+    tile(fmtInt(t.attacker_groups_live), "attacker groups seen today"),
+    tile(fmtInt(t.legitimate_served), "legitimate requests served"),
+    tile(fmtInt(t.review_queue), "waiting for a person"));
+  stackedColumns($("hourly"), data.hourly, ["stopped", "passed"], ["var(--s1)", "var(--s2)"], ["Refused", "Served"]);
+  $("hourly-table").replaceChildren(h("details", {}, h("summary", { text: "Table view" }),
+    table([{ label: "Hour (UTC)", cell: (r) => String(r.hour).padStart(2, "0") + ":00" }, { label: "Refused", num: 1, cell: (r) => fmtInt(r.stopped) }, { label: "Served", num: 1, cell: (r) => fmtInt(r.passed) }],
+      data.hourly.filter((r) => r.stopped || r.passed))));
+  const hp = data.honeypot;
+  $("honeypot").replaceChildren(!hp ? h("div", { class: "empty", text: "No daily report found." }) : h("div", {},
+    h("p", {}, h("b", { text: fmtInt(hp.ip_days) }), ` IP-days on ${hp.event_date}, sorted into `, h("b", { text: String(hp.groups) }), ` groups by model ${hp.model_version}.`),
+    h("p", {}, "Share the model blocks: ", h("b", { text: fmtPct(hp.blocked_share) })),
+    h("div", { class: "alert" }, hp.new_pattern_alert ? tag("▲ New pattern", "warn") : tag("✓ No new pattern", "ok"),
+      h("span", { class: "sub", text: "drift vs. the 7-day median: " + (hp.drift_level || "n/a") }))));
+  $("overview-note").textContent = data.note;
+  if (t.scoring_failures) $("overview-note").textContent += ` ${t.scoring_failures} scoring failure(s) today: those requests were let through as "monitor".`;
+}
+
+async function loadGroups() {
+  const { data } = await api("/api/groups");
+  $("groups-cap").textContent = data.event_date ? `${fmtInt(data.ip_days)} IP-days on ${data.event_date}, model ${data.model_version}. Threat level 1 to 5 sets the response: 1 allow, 2 monitor, 3 rate limit, 4 and 5 block.` : "No daily report found.";
+  const nameCount = {}; data.groups.forEach((g) => { nameCount[g.name] = (nameCount[g.name] || 0) + 1; });
+  hbars($("groups-chart"), data.groups.slice(0, 14).map((g) => ({ label: nameCount[g.name] > 1 ? `${g.name} (${g.group})` : g.name, value: g.ip_days, note: [`Threat level ${g.threat_level}, ${g.attacker_type}`, `Response: ${g.response}`, fmtPct(g.share) + " of the day"] })));
+  $("groups-table").replaceChildren(h("details", {}, h("summary", { text: "Table view" }), table([
+    { label: "Group", cell: (g) => `${g.name} (${g.group})` }, { label: "Type", cell: (g) => g.attacker_type }, { label: "Level", num: 1, cell: (g) => String(g.threat_level) },
+    { label: "Response", cell: (g) => tag(g.response, g.response === "block" ? "stop" : g.response === "allow" ? "ok" : "warn") },
+    { label: "IP-days", num: 1, cell: (g) => fmtInt(g.ip_days) }, { label: "Share", num: 1, cell: (g) => fmtPct(g.share) },
+    { label: "Surging", cell: (g) => (g.surging ? tag("▲ surging", "warn") : "") }], data.groups)));
+  $("briefs").replaceChildren(...(data.briefs.length ? data.briefs.map((b) => h("div", { class: "brief" },
+    h("div", {}, h("b", { text: b.name || b.group }), " ", h("span", { class: "sub", text: b.day + " · " + fmtInt(b.facts.ip_days_today) + " IP-days vs. usual " + fmtInt(b.facts.usual_ip_days) })),
+    h("div", { text: b.text || "(no brief text)" }))) : [h("div", { class: "empty", text: "No new-pattern alert in the last 14 days." })]));
+  $("live-groups").replaceChildren(table([{ label: "Group", cell: (g) => g.name }, { label: "Type", cell: (g) => g.attacker_type }, { label: "Level", num: 1, cell: (g) => String(g.threat_level) },
+    { label: "Visitors", num: 1, cell: (g) => fmtInt(g.visitors) }], data.live, "The gateway has not decided on anyone today."));
+}
+
+const KIND = { blocked: ["✕ blocked", "stop"], payload_block: ["✕ payload refused", "stop"], rate_limited: ["◔ rate limited", "warn"], decision: ["● scored", ""],
+  review_queued: ["⚑ needs a person", "warn"], review_approved: ["✓ approved", "ok"], review_undone: ["↺ undone", "warn"], served: ["✓ served", "ok"],
+  auth_denied: ["⊘ no credentials", ""], score_timeout: ["… scoring slow", "warn"], score_error: ["! scoring failed", "warn"] };
+
+async function loadLive() {
+  const [feed, queue, cfg] = await Promise.all([api("/api/feed?limit=60"), api("/api/review-queue"), api("/api/config")]);
+  state.writeNeedsToken = cfg.data.write_requires_token;
+  $("token-row").hidden = !state.writeNeedsToken;
+  $("feed").replaceChildren(table([
+    { label: "Time (UTC)", cell: (e) => clock(e.ts), mono: 1 }, { label: "Source", cell: (e) => e.ip, mono: 1 },
+    { label: "Event", cell: (e) => { const k = KIND[e.type] || [e.type, ""]; return tag(k[0], k[1]); } },
+    { label: "Group", cell: (e) => (e.decision && e.decision.attacker_group) || "" },
+    { label: "Model said", cell: (e) => (e.decision ? `${e.decision.action} (level ${e.decision.threat_level}, ${fmtPct(e.decision.confidence, 0)})` : "") },
+    { label: "Path", cell: (e) => e.path || "", mono: 1 }], feed.data.events, "No events yet today."));
+  $("queue").replaceChildren(table([
+    { label: "Source", cell: (e) => e.ip, mono: 1 }, { label: "Time", cell: (e) => clock(e.ts), mono: 1 },
+    { label: "Model said", cell: (e) => (e.decision ? `${e.decision.attacker_group}: ${e.decision.action}, unusualness ${Math.round(e.decision.unusualness)}` : "") },
+    { label: "", cell: (e) => h("span", { class: "row", style: "margin:0" },
+      h("button", { class: "act", text: "Approve", "aria-label": "Approve decision for " + e.ip }, []), h("button", { class: "act", text: "Undo", "aria-label": "Undo decision for " + e.ip }, [])) }],
+    queue.data.items, "Nothing is waiting."));
+  // wire buttons (rows and items line up one to one)
+  [...$("queue").querySelectorAll("tbody tr")].forEach((tr, i) => {
+    const item = queue.data.items[i], [ok, undo] = tr.querySelectorAll("button");
+    ok.addEventListener("click", () => review(item, "approve")); undo.addEventListener("click", () => review(item, "undo"));
+  });
+}
+
+async function review(item, verdict) {
+  const headers = { "Content-Type": "application/json" };
+  if (state.writeNeedsToken) headers["X-Dashboard-Token"] = $("tok").value;
+  const res = await fetch("/api/review", { method: "POST", headers, body: JSON.stringify({ request_id: item.request_id, ip: item.ip, verdict, reviewer: "dashboard" }) });
+  if (res.status === 401) { setStatus("The token was not accepted."); return; }
+  await loadLive();
+}
+
+$("lookup-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const { status, data } = await api("/api/lookup?ip=" + encodeURIComponent($("lookup-ip").value.trim()));
+  const out = $("lookup-out");
+  if (status !== 200) { out.replaceChildren(h("div", { class: "empty", text: data.error || "Lookup failed." })); return; }
+  const d = data.cached_decision;
+  out.replaceChildren(...[
+    h("p", {}, h("b", { class: "mono", text: data.ip }), " ", d ? tag(d.action, d.action === "block" ? "stop" : "ok") : tag("no cached decision")),
+    d ? h("p", { text: `${d.attacker_group} · ${d.attacker_type} · level ${d.threat_level} · confidence ${fmtPct(d.confidence, 0)} · ${(d.reasons || []).join("; ")}` }) : null,
+    data.note ? h("p", { class: "sub", text: data.note }) : null,
+    data.events.length ? table([{ label: "Time", cell: (e) => clock(e.ts), mono: 1 }, { label: "Event", cell: (e) => (KIND[e.type] || [e.type])[0] }, { label: "Path", cell: (e) => e.path, mono: 1 }], data.events) : null].filter(Boolean));
+});
+
+async function loadImpact() {
+  const { data } = await api("/api/impact?days=21");
+  const s = data.series, last = s[s.length - 1];
+  const ttb = data.time_to_block, sp = data.scenario_pass;
+  $("impact-tiles").replaceChildren(
+    tile(ttb ? ttb.median_s.toFixed(1) + " s" : "–", ttb ? `median time to block (${ttb.sources} sources today)` : "median time to block"),
+    tile(sp ? `${sp.passed} of ${sp.counted}` : "–", "scenarios passing"),
+    tile(last ? fmtPct(last.benign_blocked) : "–", "harmless sources blocked, latest day"),
+    tile(last ? fmtPct(last.blocked_share) : "–", "share of IP-days blocked, latest day"),
+    tile(last && last.unusual_ip_days != null ? fmtInt(last.unusual_ip_days) + " of " + fmtInt(last.ip_days) : "–", "IP-days an analyst is asked to review"));
+  const alerts = s.filter((p) => p.new_pattern_alert).map((p) => p.day);
+  const card = (title, cap, build) => { const host = h("div"); const c = h("div", { class: "card" }, h("h2", { text: title }), h("p", { class: "cap", text: cap }), host); build(host); return c; };
+  const g = data.targets;
+  $("impact-charts").replaceChildren(
+    card("Malicious IP-days the model blocks", "Share of GreyNoise-malicious IP-days that were blocked (GreyNoise grades only).", (host) => lineChart(host, s.map((p) => ({ x: p.day, y: p.bad_blocked })), { title: "Blocked", fmt: (v) => fmtPct(v, 0), min: 0, max: 1, target: { value: g.block_coverage_min, label: "target 70%" } })),
+    card("Harmless IP-days wrongly blocked", "Share of GreyNoise-benign IP-days that were blocked. Lower is better.", (host) => lineChart(host, s.map((p) => ({ x: p.day, y: p.benign_blocked })), { title: "Harmless blocked", fmt: (v) => fmtPct(v, 0), min: 0, max: 0.2, target: { value: g.harmless_blocked_max, label: "limit 10%" } })),
+    card("Shift in the group mix (PSI)", "Distance from the 7-day median mix. Orange dots mark days a new-pattern alert fired.", (host) => lineChart(host, s.map((p) => ({ x: p.day, y: p.psi })), { title: "PSI", fmt: (v) => v.toFixed(2), marks: alerts })),
+    card("IP-days per day", "All honeypot IP-days the model scored.", (host) => lineChart(host, s.map((p) => ({ x: p.day, y: p.ip_days })), { title: "IP-days", fmt: fmtInt })));
+  $("scenarios").replaceChildren(data.scenarios ? table([
+    { label: "#", num: 1, cell: (r) => String(r.scenario) }, { label: "Scenario", cell: (r) => r.name }, { label: "Expected", cell: (r) => r.expected }, { label: "Actual", cell: (r) => r.actual },
+    { label: "Result", cell: (r) => (r.passed === null ? tag("skipped") : r.passed ? tag("✓ pass", "ok") : tag("✕ fail", "stop")) }], data.scenarios)
+    : h("div", { class: "empty", text: "No scenario results loaded. Run the suite with --out and start the dashboard with --scenario-results." }));
+  $("impact-note").textContent = data.note;
+}
+
+// ── plumbing ──
+const LOADERS = { overview: loadOverview, groups: loadGroups, live: loadLive, impact: loadImpact };
+function setStatus(text) { $("status").textContent = text; }
+async function refresh() {
+  const sec = $(state.tab);
+  sec.classList.add("refetch");
+  try { await LOADERS[state.tab](); setStatus("updated " + new Date().toLocaleTimeString()); }
+  catch (err) { setStatus("could not load data: " + err.message); }
+  sec.classList.remove("refetch");
+}
+function select(tab) {
+  state.tab = tab;
+  document.querySelectorAll("#tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
+  for (const id of Object.keys(LOADERS)) $(id).hidden = id !== tab;
+  hideTip(); refresh();
+}
+$("tabs").addEventListener("click", (e) => { if (e.target.dataset.tab) select(e.target.dataset.tab); });
+setInterval(() => { if (state.tab === "live" || state.tab === "overview") refresh(); }, 8000);
+select("overview");
+</script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 # SwarmWatch: Current Architecture and ML Decision Framework
 
-Status: current as of December 5, 2026. This document separates deployed components from course-required future work and candidate ideas. `CLAUDE.md` defines the source-of-truth rules; `docs/01_requirements.md` records the course requirements.
+Status: data pipeline sections as of December 5, 2026; ML platform and implementation-status sections updated December 12, 2026 after the ML work was merged. This document separates deployed components from course-required future work and candidate ideas. `CLAUDE.md` defines the source-of-truth rules; `docs/01_requirements.md` records the course requirements. The ML design, results and run instructions live in `docs/SPLIT.md`, `docs/04_ml_experiment_log.md`, `docs/05_evaluation.md`, `docs/06_model_card.md` and `docs/RUNBOOK.md` section 10; this file only summarizes them.
 
 ## 1. Project vision
 
@@ -77,7 +77,16 @@ These resources sit beside the collector. They do not change the sensor VPC, the
 - `make load-feature-store` loads the feature table into the group with PutRecord.
 - Column conventions: `f_*` are model features; `ctx_*` are context, not inputs by default; `gn_*` are GreyNoise judgments for evaluation only. Sensor identity is excluded.
 
-No training job, endpoint, or monitoring schedule is deployed.
+### ML implementation (December 11-12, 2026)
+
+Summarized from `CLAUDE.md` and `docs/RUNBOOK.md` section 10; the sources above hold the detail and results.
+
+- **Features:** `make build-features` builds v1 (`ip_daily_features`), v2 and v3 (`FEATURE_VERSION=v3`, the model's inputs) tables in Athena. v1 and v3 are loaded into Feature Store groups `swarmwatch-dev-ip-daily` and `swarmwatch-dev-ip-daily-v3`; v2 is not loaded.
+- **Model:** two-stage k-means (60 + 30 groups), a classifier on the cluster labels, Isolation Forest unusualness, and Claude Sonnet 4.6 on Bedrock naming and rating each group. A fixed playbook maps threat level to action; an AI owner classifier gives a second opinion on threat-4 blocks.
+- **Pipeline and registry:** SageMaker Pipeline `swarmwatch-dev-threat-model` (Processing job on `ml.t3.large`) reads the v3 offline store, trains, grades on the validation days, and registers only if it meets the quality bar and beats the current approved version by at least 0.01. Registry versions 1 and 2 are approved; later runs were rejected.
+- **Serving:** serverless endpoint `swarmwatch-dev-threat`, deployed by `src/pipeline/deploy_endpoint.py`. It takes feature rows or a bare IP (looked up in the v3 online store).
+- **Monitoring:** Lambda `swarmwatch-dev-model-monitor` runs daily at 07:00 UTC, writes a drift report to S3, publishes CloudWatch metrics, and has two alarms feeding an SNS topic. This is a custom Lambda, not SageMaker Model Monitor.
+- **Not wired up:** features and the Feature Store are rebuilt by hand, so the monitor sees a new day only after someone reruns the curated, feature and Feature Store steps.
 
 ## 4. Implementation status against course requirements
 
@@ -85,21 +94,23 @@ No training job, endpoint, or monitoring schedule is deployed.
 |---|---|---|
 | Data collection | **Deployed** | Two EC2 Swarm forwarders with Elastic IPs and the MCP profile |
 | Scheduled ingest | **Deployed** | EventBridge, Lambda on the DataEngineer role, Secrets Manager, bounded/checkpointed API windows, raw S3 |
-| Data preparation | **Partially deployed** | Glue, running as DataEngineer, creates the clean session-level Parquet table; feature engineering has not started |
+| Data preparation | **Deployed (manual rebuilds)** | Glue creates the clean session-level Parquet table; Athena CTAS builds the per-IP-per-day feature tables. Both are run by hand |
 | Query/exploration | **Deployed** | Glue Data Catalog and Athena table |
-| Feature Store or vector store | **Deployed (v1)** | SageMaker Feature Store group `swarmwatch-dev-ip-daily` (per source IP per day), online and offline stores; no vector store |
-| Training pipeline | **Not built** | Idle SageMaker domain and MLEngineer role exist. No pipeline, training job, or selected algorithm |
-| Model Registry | **Not built** | No model packages or approval workflow |
-| Deployment/inference | **Not built** | No endpoint or scoring Lambda |
-| API Gateway | **Not built** | No scoring/profile API |
-| Model Monitoring | **Not built** | ModelMonitor roles and empty capture prefixes exist. No baseline or monitoring schedule |
-| UI/demo application | **Not built** | Framework and analyst workflow are undecided |
+| Feature Store or vector store | **Deployed (v1 and v3 groups)** | SageMaker Feature Store, online and offline stores; no vector store |
+| Training pipeline | **Built** | SageMaker Pipeline `swarmwatch-dev-threat-model`, run by `src/pipeline/run_pipeline.py` |
+| Model Registry | **Built** | Group `swarmwatch-dev-threat-model`; champion-versus-challenger approval rule |
+| Deployment/inference | **Built (endpoint)** | Serverless SageMaker endpoint `swarmwatch-dev-threat`; no scoring Lambda |
+| API Gateway | **Not built** | No scoring/profile API in front of the endpoint |
+| Model Monitoring | **Built (custom Lambda)** | Daily drift and new-pattern Lambda with CloudWatch alarms; not SageMaker Model Monitor |
+| UI/demo application | **Not built** | Planned in `docs/SPLIT.md` (demo MCP server, enforcement, dashboard); nothing implemented |
 | Scaling write-up | **Not final** | Candidate considerations exist below; no approved projection |
 | Pricing estimate | **Not built** | No current AWS Pricing Calculator estimate |
 
 The current Glue build is a manual full rebuild. Scheduled or incremental curation is a productionization decision, not an implemented capability.
 
-## 5. ML discovery decisions still open
+## 5. ML discovery decisions
+
+The ML work has since made working choices, recorded in `CLAUDE.md` ("ML decisions made") and `docs/04_ml_experiment_log.md`. The subsections below keep the original options for context; where the ML work made a choice, a "Status" line says so. Anything not marked decided remains open.
 
 ### Unit of analysis
 
@@ -107,11 +118,15 @@ Decided December 10, 2026 after the exploratory analysis: the main unit is one s
 
 ### Attack taxonomy and labels
 
-No final definition of an attack “type” exists. GreyNoise classification, tags/CVEs, Suricata fields, protocol fingerprints, and profile metadata may be useful as weak labels or evaluation aids, but their coverage and semantics must be measured in the actual table first. There is no confirmed ground-truth dataset.
+No final, human-confirmed definition of an attack “type” exists. GreyNoise classification, tags/CVEs, Suricata fields, protocol fingerprints, and profile metadata may be useful as weak labels or evaluation aids, but their coverage and semantics must be measured in the actual table first. There is no confirmed ground-truth dataset.
 
-### Candidate modeling approaches
+Status: GreyNoise labels are never used for training or decisions (user decision, December 11, 2026); they only grade results. The model uses a working set of attacker types (listed in `docs/SPLIT.md` section 6) that Claude Sonnet assigns to each cluster; the types are not a validated taxonomy.
 
-These are options to compare, not selected architecture:
+### Modeling approaches
+
+Status: the ML work implemented two-stage k-means, a classifier on the cluster labels, Isolation Forest unusualness, and Bedrock cluster naming. It compared HDBSCAN (kept k-means) and simple baselines (`docs/04_ml_experiment_log.md`, `docs/05_evaluation.md`). Random Cut Forest, embeddings, and a supervised classifier on real labels were not built.
+
+The original candidate list:
 
 - Rule-based frequency/rarity baselines
 - Isolation Forest or another unsupervised anomaly detector
@@ -124,7 +139,7 @@ The project vision requires exploring supervised and unsupervised techniques; it
 
 ### Evaluation
 
-Still to decide: temporal split design, leakage controls, metrics, synthetic anomaly use, weak-label interpretation, cluster-quality measures, and a manual-review protocol. Sensor UUID should normally remain metadata rather than an input feature unless the experiment explicitly studies sensor differences.
+Status: a time-ordered train / validation / test-week / unseen-days split is in use and the metrics are "malicious caught" and "harmless blocked" graded by GreyNoise (`docs/05_evaluation.md`). A manual-review protocol and cluster-quality review by a human have not been done. The original list of open questions: temporal split design, leakage controls, metrics, synthetic anomaly use, weak-label interpretation, cluster-quality measures, and a manual-review protocol. Sensor UUID should normally remain metadata rather than an input feature unless the experiment explicitly studies sensor differences.
 
 ## 6. Candidate feature families to audit
 
@@ -166,13 +181,17 @@ The required scaling write-up should evaluate rather than assume:
 | Proposed ML services exceed account quotas | Check current quotas only after the team selects the modeling/serving design |
 | Project documents overstate progress | Use `CLAUDE.md`, this status table, and live verification; label candidates and historical documents clearly |
 
-## 9. Recommended next sequence
+## 9. Sequence and what remains
 
-1. Profile the actual Athena table: schema, null rates, cardinality, time coverage, and per-sensor distributions.
-2. Decide the ML unit of analysis and draft an attack taxonomy based on observed fields.
-3. Build a reproducible feature dataset and leakage-safe temporal split.
-4. Establish simple rule-based and unsupervised baselines.
-5. Determine whether supervised learning is defensible from available labels.
-6. Select the course-required Feature Store/vector store, Pipeline, Registry, serving, monitoring, and UI components based on those findings.
+Steps 1-4 and 6 (except the UI) were worked through in the ML experiment log. Step 5 was settled by decision: GreyNoise labels are evaluation-only, so no supervised model on real labels was built.
+
+1. Profile the actual Athena table: schema, null rates, cardinality, time coverage, and per-sensor distributions. *(done)*
+2. Decide the ML unit of analysis and draft an attack taxonomy based on observed fields. *(unit decided: source IP per UTC day; taxonomy is a working set, not final)*
+3. Build a reproducible feature dataset and leakage-safe temporal split. *(done)*
+4. Establish simple rule-based and unsupervised baselines. *(done)*
+5. Determine whether supervised learning is defensible from available labels. *(decided against using GreyNoise labels)*
+6. Select the course-required Feature Store/vector store, Pipeline, Registry, serving, monitoring, and UI components based on those findings. *(Feature Store, Pipeline, Registry, endpoint, and monitoring built; UI not)*
+
+Remaining, as planned in `docs/SPLIT.md` section 5 (Dawson's tasks D2-D8 plus the shared items): daily automated refresh of curated table, features, and Feature Store; demo MCP server; API Gateway and enforcement; payload-check backstop; attack simulator and scenario suite; dashboard; pricing estimate and scaling write-up; architecture diagram update; demo script, presentation, video, and abstract.
 
 This ordering is technical guidance, not a course schedule; the user manages deadlines.

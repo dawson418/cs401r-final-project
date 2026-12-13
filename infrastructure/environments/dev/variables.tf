@@ -143,3 +143,33 @@ variable "ml_enable_nat_gateway" {
   type        = bool
   default     = false
 }
+
+variable "gateway_scorer" {
+  description = "Scorer the demo MCP gateway uses: sagemaker (the live threat endpoint) or fake (rule-based stand-in)"
+  type        = string
+  default     = "sagemaker"
+}
+
+variable "gateway_allowlist_cidrs" {
+  description = "Source CIDR ranges the demo MCP gateway never scores (research scanners and our own IPs)"
+  type        = list(string)
+  default     = []
+}
+
+variable "frontend_enabled" {
+  description = "Create the demo front-end host and traffic sender (docs/07_frontend.md). Off by default so a plain apply never creates them"
+  type        = bool
+  default     = false
+}
+
+variable "frontend_extra_allowed_cidrs" {
+  description = "Extra source CIDR ranges allowed to reach the demo front-end host on every port. Empty keeps it reachable only from the sender"
+  type        = list(string)
+  default     = []
+}
+
+variable "frontend_watch_mode" {
+  description = "What the demo front end does with visitors who never send a request: off, log or enforce"
+  type        = string
+  default     = "log"
+}

@@ -97,6 +97,48 @@ module "monitoring" {
   endpoint_name = "${var.project}-${var.environment}-threat"
 }
 
+module "daily_refresh" {
+  source             = "../../modules/daily_refresh"
+  project            = var.project
+  environment        = var.environment
+  bucket_name        = module.storage.bucket_name
+  bucket_arn         = module.storage.bucket_arn
+  source_dir         = "${path.root}/../../../src/refresh"
+  feature_sql_path   = "${path.root}/../../../src/features/ip_daily_features_v3.sql"
+  database           = module.curation.database_name
+  glue_job_name      = module.curation.job_name
+  crawler_name       = module.curation.crawler_name
+  feature_group_name = module.feature_store.feature_group_v3_name
+  alert_topic_arn    = module.monitoring.alerts_topic_arn
+}
+
+module "gateway" {
+  source          = "../../modules/gateway"
+  project         = var.project
+  environment     = var.environment
+  source_dir      = "${path.root}/../../../src/gateway"
+  endpoint_name   = "${var.project}-${var.environment}-threat"
+  scorer          = var.gateway_scorer
+  allowlist_cidrs = var.gateway_allowlist_cidrs
+}
+
+module "frontend_host" {
+  count = var.frontend_enabled ? 1 : 0
+
+  source              = "../../modules/frontend_host"
+  project             = var.project
+  environment         = var.environment
+  availability_zone   = data.aws_availability_zones.available.names[0]
+  endpoint_name       = "${var.project}-${var.environment}-threat"
+  endpoint_arn        = "arn:aws:sagemaker:${var.aws_region}:${data.aws_caller_identity.current.account_id}:endpoint/${var.project}-${var.environment}-threat"
+  table_arn           = module.gateway.table_arn
+  table_name          = module.gateway.table_name
+  token_secret_arn    = module.gateway.token_secret_arn
+  artifact_bucket     = module.storage.bucket_name
+  extra_allowed_cidrs = var.frontend_extra_allowed_cidrs
+  watch_mode          = var.frontend_watch_mode
+}
+
 module "ingest" {
   source              = "../../modules/ingest"
   project             = var.project

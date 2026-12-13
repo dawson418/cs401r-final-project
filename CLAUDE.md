@@ -1,6 +1,6 @@
 # CS 401-R Final Project: SwarmWatch
 
-BYU CS 401-R (F26) group project. Dawson (Jack) Martin owns the data-pipeline work. Other group members and role boundaries are not documented here; do not invent them.
+BYU CS 401-R (F26) group project. Dawson (Jack) Martin owns the data-pipeline work. `docs/SPLIT.md` (plan dated December 11, 2026) splits the remaining work: Hayden owns the ML, and Dawson owns data, enforcement, and the demo system. Chris authored the IAM roles, ML VPC, and SageMaker domain infrastructure (git history). Do not invent role boundaries beyond those documents.
 
 ## Source-of-truth rules
 
@@ -19,6 +19,8 @@ Treat everything beyond that vision according to the categories below. Proposal-
 - `docs/01_requirements.md`: course requirements extracted from `Final_Project_F26.pptx`; these are assignment constraints, not proof that a component is implemented.
 - `docs/02_architecture_and_ml_plan.md`: current architecture/status summary plus an ML decision framework. It explicitly separates deployed components from unbuilt requirements and candidate approaches; do not describe candidates as selected.
 - `docs/03_proposal_draft.md`: proposal-era narrative, not current implementation status.
+- `docs/SPLIT.md`: team plan and work split dated December 11, 2026, including the scoring-endpoint contract. Its task tables are not updated as work completes; the status note under Hayden's table is the exception.
+- `docs/04_ml_experiment_log.md`, `docs/05_evaluation.md`, `docs/06_model_card.md`: ML history, measured results and limits, and the model card. Results are measured on the data as of December 11-12, 2026.
 - `docs/RUNBOOK.md`: current operating instructions for deployed ingestion and curation.
 - `README.md`: current repository overview and high-level status.
 
@@ -43,7 +45,7 @@ The following was confirmed from the code and live AWS/GreyNoise checks on Decem
 - The clean-table command fails unless total rows equal distinct `session_id` values, exactly two sensors remain, and exactly one profile remains.
 - Latest verification snapshot: 1,854,451 curated rows, 1,854,451 distinct session IDs, two sensors, and one MCP profile. This number will grow and is not a fixed invariant.
 - Terraform reported no drift, the Lambda error metric was zero during the verification window, and the ingestion unit suite had 11 passing tests.
-- A reusable AWS Budget module exists, but no Budget resource is deployed while `budget_email` is empty.
+- A reusable AWS Budget module exists. Since December 13 it is applied: budget `swarmwatch-dev-monthly`, $100 a month, alerts at 50, 80 and 100% to the email in the local `terraform.tfvars` (the subscription was confirmed). A separate "Monthly $10" budget not created by our Terraform already existed and is over its threshold; its subscribers are unknown.
 
 ## Built now
 
@@ -66,6 +68,11 @@ The following was confirmed from the code and live AWS/GreyNoise checks on Decem
 - Serverless endpoint `swarmwatch-dev-threat` serving the latest approved version (`src/pipeline/deploy_endpoint.py`, `--package-version N` to roll back). It takes feature rows or bare IPs (looked up in the v3 online Feature Store) and returns the docs/SPLIT.md section 6 decision JSON. Serving code is packaged from the repo at deploy time, separately from the model
 - Daily model monitoring (Terraform module `monitoring`, `src/monitoring/`): a Lambda at 07:00 UTC scores the previous day through the endpoint, compares the group mix with the 7-day median (PSI and surging groups), writes `monitoring/daily/event_date=.../report.json`, and publishes `SwarmWatch/Monitoring` metrics. Two alarms (new pattern; GreyNoise-benign blocked above 10%) go to an SNS topic with no subscriber unless `alert_email` is set. On a new-pattern alert, Claude Haiku (Bedrock) writes a plain-English brief per surging group from the model's decisions and feature rows (no GreyNoise fields, no IPs); briefs are stored in the report and emailed through the same topic by the scheduled run only (`src/monitoring/campaign.py`). It sees new days only after the curated table and v3 features are rebuilt
 - Evaluation write-up `docs/05_evaluation.md` and model card `docs/06_model_card.md`
+- Demo MCP server, payload-check backstop, enforcement layer, Lambda handler, and attack scenario suite (`src/gateway/`, `src/simulator/`, Terraform module `infrastructure/modules/gateway`): written and unit-tested locally with a fake scorer. The API Gateway + Lambda module is validated but **not applied**. The December 12 live-endpoint pass of the scenarios came from zero-filled network values and is superseded (see the front end below)
+- Custom packet-capture front end (`src/frontend/`, Terraform module `infrastructure/modules/frontend_host`; `docs/07_frontend.md`), deployed December 13: nginx on an EC2 host reads the TCP handshake (TTL, window, MSS, source ports), builds the model's 33 inputs from measured traffic, and runs the same enforcement code and demo MCP server; a scan watcher scores sources that only knock. A sender machine plays the attack scenarios through SSM. This is the demo's replacement for AWS API Gateway and is the user's framing of the "beyond the class labs" capability (user decision, December 13). Both machines were rebuilt once to prove a clean boot. Scenarios 1-5 and 7 pass on the real host; scenario 6 (unusual visitor queued for review) fails because the model blocks it as a known web scanner, and the user will discuss it with Hayden before deciding. Never point the simulator at the GreyNoise sensors
+- Nightly refresh (`src/refresh/`, Terraform module `infrastructure/modules/daily_refresh`; `docs/08_daily_refresh.md`), deployed and run once December 13: a Step Functions state machine at 02:00 UTC checks ingest, runs Glue curation and the crawler, validates the curated table, rebuilds feature set v3 (Athena), validates it, and loads the Feature Store incrementally; any failure alerts through the monitoring SNS topic. It refreshes only feature set v3
+- Dashboard (`src/dashboard/`; `make dashboard-local`), four screens, runs locally against the event table and the S3 monitoring reports; not hosted. Tested on fake and live data
+- `docs/07_frontend.md`, `08_daily_refresh.md`, `09_cost_and_scaling.md` (provisional ML lines), `10_demo_script.md` and `11_abstract.md` (drafts), and a redrawn `docs/architecture-diagram.svg/.png` (`scripts/make-architecture-diagram.py`)
 - Model code in `src/models/` (two-stage k-means, cluster-label logistic regression, Isolation Forest, Bedrock cluster naming with threat levels, group-mix drift, GreyNoise-graded evaluation)
 
 ## Course requirements still to satisfy
@@ -77,14 +84,15 @@ The course deck requires an end-to-end system through model monitoring. The fina
 Do not claim any of these are implemented:
 
 - A session-level feature slice for the sessions that carried data, or payload embeddings/vector store
-- Payload embeddings
-- Final attack taxonomy, training labels, or ground-truth dataset
-- Scoring Lambda
-- API Gateway scoring/profile endpoints
+- A final, human-confirmed attack taxonomy, training labels, or ground-truth dataset (the model uses a working set of AI-assigned attacker types; GreyNoise only grades results)
+- Scoring Lambda (the serverless SageMaker endpoint is the scorer)
+- API Gateway scoring/profile endpoints deployed in AWS (the Terraform module exists but is not applied; the custom front end replaces it for the demo, so do not claim API Gateway is deployed)
 - SageMaker Model Monitor (monitoring is the custom Lambda above, not SageMaker Model Monitor)
-- Dashboard/UI, analyst workflow, demo application, or demo script
-- Scheduled or incremental curation; the current Glue clean-table build is an on-demand full rebuild
-- Final scaling analysis, pricing estimate, presentation, video, or abstract
+- A hosted dashboard or an analyst workflow beyond the local dashboard's review queue (approve/undo); the demo script is a draft
+- A deployed AWS API Gateway endpoint (the front end and demo MCP server are deployed on EC2; see Built now)
+- Incremental curation: the nightly refresh reruns the full Glue rebuild each night (about 4 minutes today); it is scheduled, not incremental
+- Scheduled refresh of feature sets v1 and v2 (only v3 and its Feature Store group are refreshed nightly)
+- Final scaling analysis and pricing (a provisional estimate is in `docs/09_cost_and_scaling.md`, not an AWS Pricing Calculator export), presentation, video, and a final abstract (a draft is in `docs/11_abstract.md`)
 
 ## ML decisions made (December 10, 2026)
 
@@ -97,27 +105,35 @@ Do not claim any of these are implemented:
 
 ## Open decisions — ask before assuming
 
-- Whether to add a session-level unit alongside the decided source-IP-per-day unit
-- What counts as an attack “type” and the target taxonomy
-- Whether available GreyNoise fields provide usable supervised labels, and how weak labels should be interpreted
-- Which supervised and unsupervised algorithms to implement and how to compare them
-- Evaluation metrics, temporal split design, baselines, and manual-review protocol
-- Feature choices, especially how to handle raw payload text, credentials, high-cardinality fingerprints, and attacker identifiers
-- Retraining/curation schedule and whether to replace the full rebuild with incremental processing
-- Serving architecture, UI framework, and which “beyond class” capability the team will present
-- Team ownership outside Dawson's data-pipeline role
+Items marked "implemented by the ML work" were settled in practice by the merged ML code and docs (not stated by the user in this file); they are working choices, so confirm with the user before changing or presenting them as final.
 
-Candidate approaches in `docs/02_architecture_and_ml_plan.md`—Isolation Forest, Random Cut Forest, embeddings, HDBSCAN/UMAP, Bedrock summaries, Feature Store, API Gateway, and dashboard options—remain candidates until the user/team chooses them.
+- Whether to add a session-level unit alongside the decided source-IP-per-day unit
+- What counts as an attack “type” and the target taxonomy (working set in `docs/SPLIT.md` section 6, assigned by an AI model; not human-confirmed)
+- Whether available GreyNoise fields provide usable supervised labels, and how weak labels should be interpreted (user decision December 11: evaluation-only, never for training or decisions)
+- Which supervised and unsupervised algorithms to implement and how to compare them (implemented by the ML work: two-stage k-means, a classifier on cluster labels, Isolation Forest, Bedrock naming; HDBSCAN and simple baselines compared in `docs/04_ml_experiment_log.md`)
+- Evaluation metrics, temporal split design, baselines, and manual-review protocol (metrics, split and baselines implemented by the ML work, see `docs/05_evaluation.md`; manual-review protocol still open)
+- Feature choices, especially how to handle raw payload text, credentials, high-cardinality fingerprints, and attacker identifiers (feature set v3 implemented; payload text and credentials are not features)
+- Retraining/curation schedule and whether to replace the full rebuild with incremental processing (still open; retraining is a manual pipeline run)
+- Serving architecture, UI framework, and which “beyond class” capability the team will present (serverless SageMaker endpoint implemented; the user chose on December 13 to frame the custom packet-capture front end replacing API Gateway as the “beyond class” capability; the UI is the local dashboard; confirm with the team)
+- Team ownership: `docs/SPLIT.md` assigns ML to Hayden and data/enforcement/demo to Dawson; Chris's role beyond the infrastructure commit is not documented
+
+Isolation Forest, HDBSCAN, Bedrock summaries, and the Feature Store are implemented or tested (see above). Random Cut Forest, embeddings, UMAP, API Gateway, and dashboard options in `docs/02_architecture_and_ml_plan.md` remain candidates until the user/team chooses them.
 
 ## Repository layout and commands
 
 - Terraform: `infrastructure/environments/dev` and `infrastructure/modules/*`
 - Ingestion Lambda: `src/ingest/handler.py`
 - Glue curation: `src/curation/build_mcp_sessions.py`
+- Feature SQL and Feature Store loader: `src/features/`
+- Model code: `src/models/`; SageMaker Pipeline and endpoint deploy: `src/pipeline/`
+- Monitoring Lambda: `src/monitoring/`
 - Tests: `tests/`
 - Operational scripts: `scripts/`
 - `make help`: list commands
-- `make test`: ingestion unit tests
+- `make test`: unit tests (ingestion, monitoring, gateway, simulator)
+- `make gateway-local` / `make simulate`: run the gateway locally and the attack scenario suite (`docs/RUNBOOK.md` section 11); `make set-demo-token` creates the deployed demo token
+- `make build-features` / `make load-feature-store`: rebuild the per-IP-per-day feature table (`FEATURE_VERSION=v3`) and load it into the Feature Store (`ARGS="--version v3"`)
+- ML run order and commands: `docs/RUNBOOK.md` section 10
 - `make catch-up-ingest`: advance a lagging watermark through bounded windows
 - `make build-clean-table`: rebuild, crawl, and validate the two-sensor MCP table
 - `make verify`: infrastructure/ingestion health check

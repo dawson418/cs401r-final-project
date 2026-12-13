@@ -1,185 +1,188 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1630 1000" width="1630" height="1000">
-<title>SwarmWatch high-level architecture</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1700 1060" width="1700" height="1060">
+<title>SwarmWatch architecture</title>
 <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#52606D"/></marker></defs>
-<rect width="1630" height="1000" fill="#FFFFFF"/>
-<text x="30" y="44" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="26" font-weight="bold" fill="#1F2933" text-anchor="start">SwarmWatch: deployed data path and planned ML stages</text>
-<text x="30" y="68" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="normal" fill="#616E7C" text-anchor="start">Collection, ingest, raw S3, Glue curation and Athena are deployed in us-east-2. Feature, ML, serving and monitoring stages are not built; designs are TBD.</text>
-<rect x="30" y="95" width="270" height="375" rx="14" fill="#F7F9FB" stroke="#D5DBE1" stroke-width="1.2"/>
-<text x="46" y="119" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#616E7C" text-anchor="start" letter-spacing="1.2">COLLECT</text>
-<rect x="50" y="135" width="220" height="48" rx="10" fill="#EEF1F5" stroke="#7B8794" stroke-width="1.6"/>
-<text x="160.0" y="164.0" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="middle">Internet scanners &amp; bots</text>
-<rect x="50" y="212" width="220" height="118" rx="10" fill="#EEF1F5" stroke="#7B8794" stroke-width="1.6"/>
-<text x="62" y="236" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="bold" fill="#1F2933" text-anchor="start">2× EC2 Swarm sensors</text>
-<text x="62" y="258" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">MCP Server (Vulnerable)</text>
-<text x="62" y="275" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">t3.small · Elastic IP · VPC</text>
-<text x="62" y="296" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-style="italic" font-weight="bold" fill="#8A5A00">explicit sensor UUID allowlist</text>
-<rect x="50" y="360" width="220" height="92" rx="10" fill="#EEF1F5" stroke="#7B8794" stroke-width="1.6"/>
-<text x="62" y="384" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="bold" fill="#1F2933" text-anchor="start">GreyNoise cloud</text>
-<text x="62" y="406" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">honeypot services run here</text>
-<text x="62" y="423" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">captures + enriches sessions</text>
-<text x="62" y="440" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">Sessions API: /v3/sessions</text>
-<path d="M160,183 L160,212" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
-<text x="170" y="202" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#616E7C" text-anchor="start">probes</text>
-<path d="M160,330 L160,360" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
-<text x="170" y="349" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#616E7C" text-anchor="start">WireGuard tunnel</text>
-<circle cx="136" cy="346" r="11" fill="#1F2933"/>
-<text x="136" y="350.5" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#FFFFFF" text-anchor="middle">1</text>
-<rect x="320" y="95" width="250" height="375" rx="14" fill="#F7F9FB" stroke="#D5DBE1" stroke-width="1.2"/>
-<text x="336" y="119" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#616E7C" text-anchor="start" letter-spacing="1.2">INGEST · EVERY 15 MIN</text>
-<rect x="340" y="135" width="210" height="62" rx="10" fill="#FFF4E5" stroke="#E08A1E" stroke-width="1.6"/>
-<text x="352" y="159" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="bold" fill="#1F2933" text-anchor="start">EventBridge schedule</text>
-<text x="352" y="181" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">rate(15 minutes)</text>
-<rect x="340" y="232" width="210" height="96" rx="10" fill="#FFF4E5" stroke="#E08A1E" stroke-width="1.6"/>
-<text x="352" y="256" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="bold" fill="#1F2933" text-anchor="start">Lambda: ingest</text>
-<text x="352" y="278" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">pulls the GreyNoise API</text>
-<text x="352" y="295" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">10-min overlap + watermark</text>
-<text x="352" y="312" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">writes gzipped JSON Lines</text>
-<rect x="340" y="372" width="210" height="66" rx="10" fill="#FFF4E5" stroke="#E08A1E" stroke-width="1.6"/>
-<text x="352" y="396" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="bold" fill="#1F2933" text-anchor="start">Secrets Manager</text>
-<text x="352" y="418" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">GreyNoise API key</text>
-<path d="M445,197 L445,232" fill="none" stroke="#52606D" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#ah)"/>
-<path d="M445,372 L445,328" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
-<path d="M270,406 L310,406 L310,280 L340,280" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
-<circle cx="310" cy="343" r="11" fill="#1F2933"/>
-<text x="310" y="347.5" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#FFFFFF" text-anchor="middle">2</text>
-<rect x="590" y="95" width="1005" height="375" rx="14" fill="#F3FAF5" stroke="#3D9A5B" stroke-width="1.4"/>
-<text x="606" y="119" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#2F7A48" text-anchor="start" letter-spacing="1.2">STORE &amp; REFINE · ONE PRIVATE S3 BUCKET, PREFIXES = STAGES</text>
-<rect x="615" y="150" width="200" height="180" rx="10" fill="#FFFFFF" stroke="#3D9A5B" stroke-width="1.6"/>
-<text x="627" y="174" font-family="Menlo, 'Courier New', monospace" font-size="16" font-weight="bold" fill="#1F2933" text-anchor="start">raw/</text>
-<text x="627" y="196" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">gzipped JSON Lines,</text>
-<text x="627" y="213" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">exactly as GreyNoise</text>
-<text x="627" y="230" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">returns it; partitioned</text>
-<text x="627" y="247" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">by date and hour</text>
-<rect x="995" y="150" width="200" height="180" rx="10" fill="#FFFFFF" stroke="#3D9A5B" stroke-width="1.6"/>
-<text x="1007" y="174" font-family="Menlo, 'Courier New', monospace" font-size="16" font-weight="bold" fill="#1F2933" text-anchor="start">curated/</text>
-<text x="1007" y="196" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">sensor + MCP profile gate</text>
-<text x="1007" y="213" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">deduped on session _id</text>
-<text x="1007" y="230" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">compact Parquet by date</text>
-<text x="1007" y="247" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">Glue Catalog + Athena</text>
-<rect x="1375" y="150" width="200" height="180" rx="10" fill="#FFFFFF" stroke="#3D9A5B" stroke-width="1.6"/>
-<text x="1387" y="174" font-family="Menlo, 'Courier New', monospace" font-size="16" font-weight="bold" fill="#1F2933" text-anchor="start">features/ (planned)</text>
-<text x="1387" y="196" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">unit of analysis TBD</text>
-<text x="1387" y="213" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">feature schema TBD</text>
-<text x="1387" y="230" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">labels + split TBD</text>
-<text x="1387" y="247" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">not built</text>
-<rect x="615" y="360" width="400" height="80" rx="10" fill="#FFFFFF" stroke="#3D9A5B" stroke-width="1.6"/>
-<text x="627" y="384" font-family="Menlo, 'Courier New', monospace" font-size="16" font-weight="bold" fill="#1F2933" text-anchor="start">datacapture/ (planned)</text>
-<text x="627" y="406" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">depends on serving + monitoring design</text>
-<rect x="1045" y="360" width="300" height="80" rx="10" fill="#FFFFFF" stroke="#3D9A5B" stroke-width="1.6"/>
-<text x="1057" y="384" font-family="Menlo, 'Courier New', monospace" font-size="16" font-weight="bold" fill="#1F2933" text-anchor="start">artifacts/ (planned)</text>
-<text x="1057" y="406" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">future models and evaluation reports</text>
-<path d="M550,280 L580,280 L580,240 L615,240" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
-<circle cx="580" cy="260" r="11" fill="#1F2933"/>
-<text x="580" y="264.5" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#FFFFFF" text-anchor="middle">3</text>
-<path d="M815,240 L995,240" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
-<rect x="845.0" y="223" width="120" height="34" rx="17" fill="#FFF4E5" stroke="#E08A1E" stroke-width="1.6"/>
-<text x="905" y="244.5" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" fill="#1F2933" text-anchor="middle">Glue ETL job</text>
-<circle cx="905" cy="203" r="11" fill="#1F2933"/>
-<text x="905" y="207.5" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#FFFFFF" text-anchor="middle">4</text>
-<path d="M1195,240 L1375,240" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
-<rect x="1225.0" y="223" width="120" height="34" rx="17" fill="#FFF4E5" stroke="#E08A1E" stroke-width="1.6"/>
-<text x="1285" y="244.5" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="bold" fill="#1F2933" text-anchor="middle">Planned processing</text>
-<circle cx="1285" cy="203" r="11" fill="#1F2933"/>
-<text x="1285" y="207.5" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#FFFFFF" text-anchor="middle">5</text>
-<rect x="30" y="525" width="745" height="185" rx="14" fill="#F7F9FB" stroke="#D5DBE1" stroke-width="1.2"/>
-<text x="46" y="549" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#616E7C" text-anchor="start" letter-spacing="1.2">PLANNED SERVING · DESIGN TBD</text>
-<rect x="800" y="525" width="795" height="185" rx="14" fill="#F7F9FB" stroke="#D5DBE1" stroke-width="1.2"/>
-<text x="816" y="549" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#616E7C" text-anchor="start" letter-spacing="1.2">PLANNED FEATURES, TRAINING &amp; REGISTRY · DESIGN TBD</text>
-<rect x="1330" y="568" width="205" height="110" rx="10" fill="#F0ECFB" stroke="#7B5BD6" stroke-width="1.6"/>
-<text x="1342" y="592" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">Feature/vector store</text>
-<text x="1342" y="614" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">technology TBD</text>
-<text x="1342" y="631" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">entity and key TBD</text>
-<text x="1342" y="648" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">not built</text>
-<rect x="1075" y="568" width="205" height="110" rx="10" fill="#F0ECFB" stroke="#7B5BD6" stroke-width="1.6"/>
-<text x="1087" y="592" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">SageMaker Pipeline</text>
-<text x="1087" y="614" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">process → train → evaluate</text>
-<text x="1087" y="631" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">model choices TBD</text>
-<text x="1087" y="648" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">not built</text>
-<rect x="820" y="568" width="205" height="110" rx="10" fill="#F0ECFB" stroke="#7B5BD6" stroke-width="1.6"/>
-<text x="832" y="592" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">SageMaker Model Registry</text>
-<text x="832" y="614" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">workflow TBD</text>
-<text x="832" y="631" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">approval policy TBD</text>
-<text x="832" y="648" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">not built</text>
-<rect x="555" y="568" width="205" height="110" rx="10" fill="#E6F1FC" stroke="#2F7BC9" stroke-width="1.6"/>
-<text x="567" y="592" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">SageMaker Endpoint</text>
-<text x="567" y="614" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">serving mode TBD</text>
-<text x="567" y="631" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">latency + scaling TBD</text>
-<text x="567" y="648" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">not built</text>
-<rect x="300" y="568" width="205" height="110" rx="10" fill="#E6F1FC" stroke="#2F7BC9" stroke-width="1.6"/>
-<text x="312" y="592" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">API Gateway</text>
-<text x="312" y="614" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">API contract TBD</text>
-<text x="312" y="631" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">latency needs TBD</text>
-<text x="312" y="648" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">not built</text>
-<rect x="45" y="568" width="205" height="110" rx="10" fill="#E6F1FC" stroke="#2F7BC9" stroke-width="1.6"/>
-<text x="57" y="592" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">Dashboard UI</text>
-<text x="57" y="614" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">workflow TBD</text>
-<text x="57" y="631" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">framework TBD</text>
-<text x="57" y="648" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">not built</text>
-<rect x="85" y="480" width="120" height="26" rx="13" fill="#FFFFFF" stroke="#7B8794" stroke-width="1.4"/>
-<text x="145" y="497.5" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#1F2933" text-anchor="middle">Analyst / user</text>
-<path d="M145,506 L145,568" fill="none" stroke="#52606D" stroke-width="1.8" marker-start="url(#ah)" marker-end="url(#ah)"/>
-<path d="M1475,330 L1475,568" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
-<circle cx="1475" cy="395" r="11" fill="#1F2933"/>
-<text x="1475" y="399.5" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#FFFFFF" text-anchor="middle">6</text>
-<path d="M1177,568 L1177,440" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
-<text x="1187" y="497" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#616E7C" text-anchor="start" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke" stroke-linejoin="round">models, reports</text>
-<path d="M657,568 L657,440" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
-<text x="667" y="497" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#616E7C" text-anchor="start" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke" stroke-linejoin="round">request capture</text>
-<path d="M1330,623 L1280,623" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
-<path d="M1075,623 L1025,623" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
-<circle cx="1050" cy="597" r="11" fill="#1F2933"/>
-<text x="1050" y="601.5" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#FFFFFF" text-anchor="middle">7</text>
-<path d="M820,623 L760,623" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
-<circle cx="787" cy="597" r="11" fill="#1F2933"/>
-<text x="787" y="601.5" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#FFFFFF" text-anchor="middle">8</text>
-<path d="M555,623 L505,623" fill="none" stroke="#52606D" stroke-width="1.8" marker-start="url(#ah)" marker-end="url(#ah)"/>
-<circle cx="530" cy="597" r="11" fill="#1F2933"/>
-<text x="530" y="601.5" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#FFFFFF" text-anchor="middle">9</text>
-<path d="M300,623 L250,623" fill="none" stroke="#52606D" stroke-width="1.8" marker-start="url(#ah)" marker-end="url(#ah)"/>
-<rect x="530" y="745" width="1065" height="160" rx="14" fill="#F7F9FB" stroke="#D5DBE1" stroke-width="1.2"/>
-<text x="1579" y="769" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#616E7C" text-anchor="end" letter-spacing="1.2">PLANNED MONITOR &amp; RETRAIN · DESIGN TBD</text>
-<rect x="555" y="785" width="205" height="105" rx="10" fill="#FDECEC" stroke="#D14B4B" stroke-width="1.6"/>
-<text x="567" y="809" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">SageMaker Model Monitor</text>
-<text x="567" y="831" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">baseline + schedule TBD</text>
-<text x="567" y="848" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">not built</text>
-<rect x="820" y="785" width="205" height="105" rx="10" fill="#FDECEC" stroke="#D14B4B" stroke-width="1.6"/>
-<text x="832" y="809" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">CloudWatch alarm + SNS</text>
-<text x="832" y="831" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">alert design TBD</text>
-<text x="832" y="848" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">not built</text>
-<rect x="1075" y="785" width="205" height="105" rx="10" fill="#FFF4E5" stroke="#E08A1E" stroke-width="1.6"/>
-<text x="1087" y="809" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">EventBridge rule</text>
-<text x="1087" y="831" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">trigger + schedule TBD</text>
-<text x="1087" y="848" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">not built</text>
-<rect x="1330" y="785" width="205" height="105" rx="10" fill="#FFF8E1" stroke="#D69E2E" stroke-width="1.6" stroke-dasharray="6 4"/>
-<text x="1342" y="809" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">Human in the loop</text>
-<text x="1342" y="831" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">approval policy TBD</text>
-<text x="1342" y="848" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">review protocol TBD</text>
-<text x="1342" y="865" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">not built</text>
-<path d="M657,678 L657,785" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
-<text x="667" y="731" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#616E7C" text-anchor="start" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke" stroke-linejoin="round">captured data</text>
-<circle cx="657" cy="760" r="11" fill="#1F2933"/>
-<text x="657" y="764.5" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#FFFFFF" text-anchor="middle">10</text>
-<path d="M760,837 L820,837" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
-<path d="M1025,837 L1075,837" fill="none" stroke="#52606D" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#ah)"/>
-<path d="M1177,785 L1177,678" fill="none" stroke="#52606D" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#ah)"/>
-<text x="1187" y="731" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#616E7C" text-anchor="start" stroke="#FFFFFF" stroke-width="3.5" paint-order="stroke" stroke-linejoin="round">start retrain</text>
-<text x="30" y="768" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#616E7C" text-anchor="start" letter-spacing="1.2">LEGEND</text>
-<rect x="30" y="786" width="16" height="16" rx="4" fill="#EEF1F5" stroke="#7B8794" stroke-width="1.6"/>
-<text x="54" y="799" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">Collect (external)</text>
-<rect x="30" y="810" width="16" height="16" rx="4" fill="#FFF4E5" stroke="#E08A1E" stroke-width="1.6"/>
-<text x="54" y="823" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">Ingest &amp; compute jobs</text>
-<rect x="30" y="834" width="16" height="16" rx="4" fill="#FFFFFF" stroke="#3D9A5B" stroke-width="1.6"/>
-<text x="54" y="847" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">S3 storage</text>
-<rect x="205" y="786" width="16" height="16" rx="4" fill="#F0ECFB" stroke="#7B5BD6" stroke-width="1.6"/>
-<text x="229" y="799" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">SageMaker training</text>
-<rect x="205" y="810" width="16" height="16" rx="4" fill="#E6F1FC" stroke="#2F7BC9" stroke-width="1.6"/>
-<text x="229" y="823" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">Serving</text>
-<rect x="205" y="834" width="16" height="16" rx="4" fill="#FDECEC" stroke="#D14B4B" stroke-width="1.6"/>
-<text x="229" y="847" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">Monitoring</text>
-<path d="M30,870 L75,870" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
-<text x="84" y="874" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">data flow</text>
-<path d="M190,870 L235,870" fill="none" stroke="#52606D" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#ah)"/>
-<text x="244" y="874" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">schedule / trigger</text>
-<rect x="30" y="925" width="1565" height="50" rx="10" fill="#F0F2F5" stroke="#D5DBE1" stroke-width="1.2"/>
-<text x="812" y="955" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#3E4C59" text-anchor="middle">Cross-cutting: Terraform  ·  scoped IAM roles  ·  Secrets Manager  ·  S3 private, encrypted, versioned  ·  CloudWatch logs  ·  optional Budget module (inactive)</text>
+<rect width="1700" height="1060" fill="#FFFFFF"/>
+<text x="30" y="44" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="26" font-weight="bold" fill="#1F2933" text-anchor="start">SwarmWatch architecture</text>
+<text x="30" y="68" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="normal" fill="#616E7C" text-anchor="start">Honeypot data trains a model every day; the same model then decides, in seconds, what to do with visitors to a protected MCP server. State as of December 13, 2026, AWS us-east-2.</text>
+<rect x="30" y="90" width="1640" height="420" rx="14" fill="#F7F9FB" stroke="#D5DBE1" stroke-width="1.2"/>
+<text x="46" y="114" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#616E7C" text-anchor="start" letter-spacing="1.2">LEARNING LOOP · DAILY, OFFLINE</text>
+<rect x="46" y="125" width="214" height="44" rx="10" fill="#EEF1F5" stroke="#7B8794" stroke-width="1.6"/>
+<text x="58" y="148" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">Internet scanners &amp; bots</text>
+<rect x="46" y="200" width="214" height="112" rx="10" fill="#EEF1F5" stroke="#7B8794" stroke-width="1.6"/>
+<text x="58" y="223" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">2× EC2 Swarm sensors</text>
+<text x="58" y="243" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">MCP Server (Vulnerable)</text>
+<text x="58" y="260" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">t3.small · Elastic IP · VPC</text>
+<text x="58" y="277" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">sensor UUID allowlist</text>
+<rect x="46" y="345" width="214" height="96" rx="10" fill="#EEF1F5" stroke="#7B8794" stroke-width="1.6"/>
+<text x="58" y="368" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">GreyNoise cloud</text>
+<text x="58" y="388" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">honeypot services run here</text>
+<text x="58" y="405" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">captures and enriches</text>
+<text x="58" y="422" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">Sessions API  /v3/sessions</text>
+<path d="M153,169 L153,200" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
+<text x="162" y="190" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#616E7C" text-anchor="start">probes</text>
+<path d="M153,312 L153,345" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
+<text x="162" y="334" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#616E7C" text-anchor="start">forward</text>
+<rect x="290" y="125" width="200" height="62" rx="10" fill="#EEF1F5" stroke="#7B8794" stroke-width="1.6"/>
+<text x="302" y="148" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">EventBridge</text>
+<text x="302" y="168" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">rate(15 minutes)</text>
+<rect x="290" y="215" width="200" height="100" rx="10" fill="#EEF1F5" stroke="#7B8794" stroke-width="1.6"/>
+<text x="302" y="238" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">Lambda: ingest</text>
+<text x="302" y="258" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">watermark, 10-min overlap</text>
+<text x="302" y="275" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">pages the API, retries</text>
+<text x="302" y="292" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">gzipped JSON Lines</text>
+<rect x="290" y="345" width="200" height="62" rx="10" fill="#EEF1F5" stroke="#7B8794" stroke-width="1.6"/>
+<text x="302" y="368" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">Secrets Manager</text>
+<text x="302" y="388" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">GreyNoise API key</text>
+<path d="M390,187 L390,215" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
+<path d="M390,345 L390,315" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
+<path d="M260,393 L275,393 L275,265 L290,265" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="520" y="104" width="645" height="392" rx="14" fill="none" stroke="#2B6CB0" stroke-width="1.6" stroke-dasharray="8 5"/>
+<text x="536" y="124" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#2B6CB0" text-anchor="start" letter-spacing="0.6">NIGHTLY REFRESH · STEP FUNCTIONS · 02:00 UTC · every step validated, failure sends one alert</text>
+<rect x="540" y="140" width="300" height="68" rx="10" fill="#EEF1F5" stroke="#7B8794" stroke-width="1.6"/>
+<text x="552" y="163" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">raw/  (private S3 bucket)</text>
+<text x="552" y="183" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">gzipped JSON Lines, exactly as received</text>
+<text x="552" y="200" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">kept for audit, never deduplicated</text>
+<rect x="540" y="228" width="300" height="68" rx="10" fill="#EEF1F5" stroke="#7B8794" stroke-width="1.6"/>
+<text x="552" y="251" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">Glue ETL job + crawler</text>
+<text x="552" y="271" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">gate: allowlisted sensor and MCP profile</text>
+<text x="552" y="288" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">dedupe on session id, full rebuild</text>
+<rect x="540" y="316" width="300" height="68" rx="10" fill="#EEF1F5" stroke="#7B8794" stroke-width="1.6"/>
+<text x="552" y="339" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">curated/  Parquet + Athena</text>
+<text x="552" y="359" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">swarmwatch_dev.mcp_sessions</text>
+<text x="552" y="376" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">validated: one row per session</text>
+<rect x="540" y="404" width="300" height="68" rx="10" fill="#EEF1F5" stroke="#7B8794" stroke-width="1.6"/>
+<text x="552" y="427" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">features v3  (Athena CTAS)</text>
+<text x="552" y="447" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">one row per source IP per UTC day</text>
+<text x="552" y="464" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">33 model inputs; GreyNoise tags kept out</text>
+<path d="M490,265 L515,265 L515,171 L540,171" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
+<path d="M690,208 L690,228" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
+<path d="M690,296 L690,316" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
+<path d="M690,384 L690,404" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="885" y="316" width="260" height="150" rx="10" fill="#EEF1F5" stroke="#7B8794" stroke-width="1.6"/>
+<text x="897" y="339" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">SageMaker Feature Store</text>
+<text x="897" y="359" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">group  swarmwatch-dev-ip-daily-v3</text>
+<text x="897" y="376" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">online store: latest per IP-day</text>
+<text x="897" y="393" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">offline store: full history</text>
+<text x="897" y="410" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">loaded incrementally each night</text>
+<path d="M840,435 L862,435 L862,400 L885,400" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="1190" y="140" width="220" height="128" rx="10" fill="#EEF1F5" stroke="#7B8794" stroke-width="1.6"/>
+<text x="1202" y="163" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">SageMaker Pipeline</text>
+<text x="1202" y="183" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">two-stage k-means, cluster</text>
+<text x="1202" y="200" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">classifier, Isolation Forest</text>
+<text x="1202" y="217" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">Claude (Bedrock) names and</text>
+<text x="1202" y="234" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">rates each group 1 to 5</text>
+<text x="1202" y="251" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">graded on a held-out week</text>
+<rect x="1190" y="296" width="220" height="70" rx="10" fill="#EEF1F5" stroke="#7B8794" stroke-width="1.6"/>
+<text x="1202" y="319" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">Model Registry</text>
+<text x="1202" y="339" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">champion vs challenger gate</text>
+<text x="1202" y="356" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">versions 1 and 2 approved</text>
+<rect x="1190" y="394" width="220" height="70" rx="10" fill="#E3F1EA" stroke="#2F855A" stroke-width="1.6"/>
+<text x="1202" y="417" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">Serverless endpoint</text>
+<text x="1202" y="437" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">swarmwatch-dev-threat</text>
+<text x="1202" y="454" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">returns the decision JSON</text>
+<path d="M1145,400 L1168,400 L1168,204 L1190,204" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
+<path d="M1300,268 L1300,296" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
+<path d="M1300,366 L1300,394" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="1450" y="140" width="200" height="128" rx="10" fill="#EEF1F5" stroke="#7B8794" stroke-width="1.6"/>
+<text x="1462" y="163" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">Monitoring Lambda</text>
+<text x="1462" y="183" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">07:00 UTC daily</text>
+<text x="1462" y="200" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">scores yesterday via the</text>
+<text x="1462" y="217" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">endpoint; group mix vs</text>
+<text x="1462" y="234" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">7-day median (PSI)</text>
+<rect x="1450" y="296" width="200" height="86" rx="10" fill="#EEF1F5" stroke="#7B8794" stroke-width="1.6"/>
+<text x="1462" y="319" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">Alerts</text>
+<text x="1462" y="339" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">new pattern, harmless</text>
+<text x="1462" y="356" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">blocked above 10%</text>
+<text x="1462" y="373" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">Claude writes a brief</text>
+<rect x="1450" y="400" width="200" height="68" rx="10" fill="#EEF1F5" stroke="#7B8794" stroke-width="1.6"/>
+<text x="1462" y="423" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">Reports + metrics</text>
+<text x="1462" y="443" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">S3 daily report JSON</text>
+<text x="1462" y="460" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">CloudWatch metrics</text>
+<path d="M1550,268 L1550,296" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
+<path d="M1550,382 L1550,400" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="30" y="540" width="1640" height="410" rx="14" fill="#F7F9FB" stroke="#D5DBE1" stroke-width="1.2"/>
+<text x="46" y="564" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#616E7C" text-anchor="start" letter-spacing="1.2">PROTECTION LOOP · REAL TIME, SECONDS</text>
+<rect x="46" y="580" width="214" height="60" rx="10" fill="#EEF1F5" stroke="#7B8794" stroke-width="1.6"/>
+<text x="58" y="603" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">Visitor or attacker</text>
+<text x="58" y="623" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">scanner, bot, or MCP client</text>
+<rect x="46" y="680" width="214" height="70" rx="10" fill="#EEF1F5" stroke="#7B8794" stroke-width="1.6"/>
+<text x="58" y="703" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">Legitimate MCP client</text>
+<text x="58" y="723" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">authenticated with a token</text>
+<text x="58" y="740" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">never blocked</text>
+<rect x="300" y="580" width="340" height="224" rx="10" fill="#E3F1EA" stroke="#2F855A" stroke-width="1.6"/>
+<text x="312" y="603" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">Custom packet-capture front end</text>
+<text x="312" y="623" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">EC2 t3.small · public ports 9001 9002 9009</text>
+<text x="312" y="640" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">nginx  -&gt;  loopback  -&gt;  gateway code</text>
+<text x="312" y="657" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start"></text>
+<text x="312" y="674" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">Packet-capture sidecar sees the TCP SYN:</text>
+<text x="312" y="691" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">TTL, window, MSS, options, source ports</text>
+<text x="312" y="708" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">Flow tracker builds the 33 model inputs</text>
+<text x="312" y="725" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">from measured traffic, not guesses</text>
+<text x="312" y="742" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">Scan watcher scores a source that only</text>
+<text x="312" y="759" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">knocked and never sent a request</text>
+<text x="312" y="778" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#8A5A00" text-anchor="start" font-style="italic">replaces AWS API Gateway in the demo</text>
+<path d="M260,610 L300,610" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
+<text x="266" y="602" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#616E7C" text-anchor="start">TCP</text>
+<path d="M260,715 L300,715" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
+<text x="264" y="707" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#616E7C" text-anchor="start">HTTPS</text>
+<rect x="700" y="580" width="300" height="224" rx="10" fill="#EEF1F5" stroke="#7B8794" stroke-width="1.6"/>
+<text x="712" y="603" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">Enforcement (gateway code)</text>
+<text x="712" y="623" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">1  count what the source did today</text>
+<text x="712" y="640" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">2  token holders and allowlist pass</text>
+<text x="712" y="657" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">3  cached decision, else score the</text>
+<text x="712" y="674" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">   row with the model endpoint</text>
+<text x="712" y="691" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">4  allow / monitor / rate limit /</text>
+<text x="712" y="708" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">   block (403) / queue for review</text>
+<text x="712" y="725" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">5  payload check: command injection,</text>
+<text x="712" y="742" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">   path traversal, SSRF to metadata</text>
+<text x="712" y="759" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">Block decisions are cached 24 hours</text>
+<path d="M640,690 L700,690" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
+<text x="660" y="682" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#616E7C" text-anchor="start">row</text>
+<rect x="700" y="832" width="300" height="68" rx="10" fill="#EEF1F5" stroke="#7B8794" stroke-width="1.6"/>
+<text x="712" y="855" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">Demo MCP server</text>
+<text x="712" y="875" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">safe fake tools, requires authentication</text>
+<text x="712" y="892" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">folder-restricted files, no shell</text>
+<path d="M850,804 L850,832" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
+<text x="858" y="824" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#616E7C" text-anchor="start">allowed only</text>
+<rect x="1045" y="580" width="260" height="130" rx="10" fill="#EEF1F5" stroke="#7B8794" stroke-width="1.6"/>
+<text x="1057" y="603" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">DynamoDB table</text>
+<text x="1057" y="623" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">cached decisions (24 h blocks)</text>
+<text x="1057" y="640" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">per-IP activity counters</text>
+<text x="1057" y="657" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">rate-limit counters</text>
+<text x="1057" y="674" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">event log: every decision,</text>
+<text x="1057" y="691" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">block and review item</text>
+<path d="M1000,645 L1045,645" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="1045" y="740" width="260" height="70" rx="10" fill="#E3F1EA" stroke="#2F855A" stroke-width="1.6"/>
+<text x="1057" y="763" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">Serverless endpoint</text>
+<text x="1057" y="783" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">same endpoint as above</text>
+<text x="1057" y="800" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">scored on a cache miss</text>
+<path d="M1000,775 L1045,775" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
+<rect x="1345" y="580" width="305" height="224" rx="10" fill="#F7F7F7" stroke="#9AA5B1" stroke-width="1.6" stroke-dasharray="2 3"/>
+<text x="1357" y="603" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">Dashboard (runs locally)</text>
+<text x="1357" y="623" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">Overview: scored, blocked, groups</text>
+<text x="1357" y="640" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">Attacker groups: AI names, sizes,</text>
+<text x="1357" y="657" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">  threat level, response</text>
+<text x="1357" y="674" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">Live response: event feed, review</text>
+<text x="1357" y="691" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">  queue with approve / undo, lookup</text>
+<text x="1357" y="708" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">Impact: blocked vs harmless blocked,</text>
+<text x="1357" y="725" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">  drift, time to block, scenarios</text>
+<text x="1357" y="742" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">Reads the event table and the daily</text>
+<text x="1357" y="759" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">reports in S3; token on writes</text>
+<path d="M1305,645 L1345,645" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#ah)"/>
+<path d="M1600,468 L1600,580" fill="none" stroke="#52606D" stroke-width="1.4" stroke-dasharray="4 4" marker-end="url(#ah)"/>
+<text x="1608" y="535" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#616E7C" text-anchor="start">daily reports</text>
+<rect x="1045" y="832" width="605" height="68" rx="10" fill="#FFFFFF" stroke="#7B8794" stroke-width="1.6" stroke-dasharray="6 4"/>
+<text x="1057" y="855" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#1F2933" text-anchor="start">AWS API Gateway + Lambda (alternative entry point)</text>
+<text x="1057" y="875" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">same enforcement code; Terraform written and validated,</text>
+<text x="1057" y="892" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">not deployed. The custom front end replaces it in the demo.</text>
+<rect x="30" y="975" width="26" height="14" rx="3" fill="#EEF1F5" stroke="#7B8794" stroke-width="1.6"/>
+<text x="64" y="987" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">deployed in AWS</text>
+<rect x="190" y="975" width="26" height="14" rx="3" fill="#E3F1EA" stroke="#2F855A" stroke-width="1.6"/>
+<text x="224" y="987" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">the model and the custom front end</text>
+<rect x="470" y="975" width="26" height="14" rx="3" fill="#FFFFFF" stroke="#7B8794" stroke-width="1.6" stroke-dasharray="6 4"/>
+<text x="504" y="987" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">written and tested, not deployed</text>
+<rect x="730" y="975" width="26" height="14" rx="3" fill="#F7F7F7" stroke="#9AA5B1" stroke-width="1.6" stroke-dasharray="2 3"/>
+<text x="764" y="987" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="normal" fill="#3E4C59" text-anchor="start">runs on a laptop</text>
+<text x="30" y="1018" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#616E7C" text-anchor="start">Not built: session-level features or payload embeddings, human-confirmed attack labels, SageMaker Model Monitor (a custom Lambda does the monitoring).</text>
+<text x="30" y="1038" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#616E7C" text-anchor="start">GreyNoise labels are used only to grade results, never to train or decide. Raw sessions, payloads and addresses stay in the private S3 bucket and out of Git.</text>
 </svg>
