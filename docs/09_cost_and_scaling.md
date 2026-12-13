@@ -1,6 +1,6 @@
 # Cost and scaling (D8)
 
-Written December 13, 2026. A new file; no existing document changed. **The ML lines (section 5, and the model-related rows in section 6) are provisional**: they describe the model, endpoint and pipeline as they stand on December 13 and need one re-check when Hayden's part is finished. Everything else does not depend on the ML work.
+Written December 13, 2026. A new file; no existing document changed. The ML lines (section 5, and the model-related rows in section 6) describe the model, endpoint and pipeline as they stand on December 13. Hayden's part is finished (no new ML code on GitHub after December 12, and the registry, endpoint and pipeline unchanged since then), so they are current.
 
 ## How to read the numbers
 
@@ -65,12 +65,12 @@ About $20.11 a month each: `t3.small` $15.18, one Elastic IP $3.65, 16 GB disk $
 - **IP-days** (the model's unit): about 9,200 a day.
 - **Storage:** raw 0.79 GB, curated 0.36 GB, features 0.52 GB, artifacts 0.17 GB. At S3's price this is about five cents a month. Storage is not where the money goes at any scale we could reach.
 
-## 5. Machine-learning costs (provisional)
+## 5. Machine-learning costs
 
 - **One pipeline run:** about $2 (Claude Sonnet naming, from the experiment log) plus a `ml.t3.large` processing job of 17 to 20 minutes at about $0.10 an hour, so about $0.03. Billed rate for the instance. **The AI naming dominates, and it is a fixed cost per run, not per row of data.** It depends on how many groups the model finds and how many times it is run, not on how much traffic there is.
 - **December's Bedrock bill was $28.98, almost all on December 11 and 12:** the model was being tuned and compared, run many times. That is iteration, not what a retrain costs. If retraining becomes a regular schedule, the cost is about $2 a run: $60 a month if nightly, $8 if weekly.
 - **Scoring:** serverless endpoint, 3 GB, 2 concurrent calls. Today's daily monitoring is under 25 scoring calls. The model artifact is **about 0.7 MB** (versions 1 to 3 are 0.71, 0.70 and 0.71 MB; the rejected version 4 is 0.63 MB).
-- **Provisional because:** the retraining schedule is an open decision, the endpoint size and concurrency may change, and any new model component Hayden adds changes the per-run cost.
+- **Still open:** the retraining schedule (retraining is a manual pipeline run today, so the $60 and $8 figures are what a schedule would cost, not what is being spent).
 
 ## 6. Scaling
 
@@ -146,6 +146,6 @@ Measured today and where each stage would stop working:
 - **Cold-start cost.** The endpoint fails its first calls after idle; the demo host keeps it warm every four minutes (about a cent a day). A production deployment would pay for provisioned concurrency or move scoring into the Lambda.
 - **Free-plan limits.** The account is on credits and cannot use some newer Bedrock models. Costs on a paid account can differ.
 
-## 8. What would change if Hayden's part changes
+## 8. What would change if the ML side changes again
 
-Re-check these when it is finished: the per-run naming cost (number of groups, model used), the retraining schedule, the endpoint's memory and concurrency, the pipeline instance type, the model artifact size, and anything new added to the serving path. Sections 1 to 4 and 6.1 (apart from the scoring rows) and 6.2 (apart from the training row) would not change.
+Re-check these if it does: the per-run naming cost (number of groups, model used), the retraining schedule, the endpoint's memory and concurrency, the pipeline instance type, the model artifact size, and anything new added to the serving path. Sections 1 to 4 and 6.1 (apart from the scoring rows) and 6.2 (apart from the training row) would not change.

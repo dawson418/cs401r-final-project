@@ -72,7 +72,7 @@ The following was confirmed from the code and live AWS/GreyNoise checks on Decem
 - Custom packet-capture front end (`src/frontend/`, Terraform module `infrastructure/modules/frontend_host`; `docs/07_frontend.md`), deployed December 13: nginx on an EC2 host reads the TCP handshake (TTL, window, MSS, source ports), builds the model's 33 inputs from measured traffic, and runs the same enforcement code and demo MCP server; a scan watcher scores sources that only knock. A sender machine plays the attack scenarios through SSM. This is the demo's replacement for AWS API Gateway and is the user's framing of the "beyond the class labs" capability (user decision, December 13). Both machines were rebuilt once to prove a clean boot. All seven scenarios pass on the real host (December 13). Scenario 6 (unusual behavior goes to a person, not a block) first failed because the model blocks any unauthenticated MCP request as a known web scanner, so its stimulus is now a UDP flood to random ports: a rare shape, more unusual than 99.5% of training data, in a mild group, so the model monitors and asks for review. It is a rare shape, not an unseen group; the model and contract are unchanged Never point the simulator at the GreyNoise sensors
 - Nightly refresh (`src/refresh/`, Terraform module `infrastructure/modules/daily_refresh`; `docs/08_daily_refresh.md`), deployed and run once December 13: a Step Functions state machine at 02:00 UTC checks ingest, runs Glue curation and the crawler, validates the curated table, rebuilds feature set v3 (Athena), validates it, and loads the Feature Store incrementally; any failure alerts through the monitoring SNS topic. It refreshes only feature set v3
 - Dashboard (`src/dashboard/`; `make dashboard-local`), four screens, runs locally against the event table and the S3 monitoring reports; not hosted. Tested on fake and live data
-- `docs/07_frontend.md`, `08_daily_refresh.md`, `09_cost_and_scaling.md` (provisional ML lines), `10_demo_script.md` and `11_abstract.md` (drafts), and a redrawn `docs/architecture-diagram.svg/.png` (`scripts/make-architecture-diagram.py`)
+- `docs/07_frontend.md`, `08_daily_refresh.md`, `09_cost_and_scaling.md`, `10_demo_script.md` and `11_abstract.md` (drafts), and a redrawn `docs/architecture-diagram.svg/.png` (`scripts/make-architecture-diagram.py`)
 - Model code in `src/models/` (two-stage k-means, cluster-label logistic regression, Isolation Forest, Bedrock cluster naming with threat levels, group-mix drift, GreyNoise-graded evaluation)
 
 ## Course requirements still to satisfy
@@ -92,7 +92,7 @@ Do not claim any of these are implemented:
 - A deployed AWS API Gateway endpoint (the front end and demo MCP server are deployed on EC2; see Built now)
 - Incremental curation: the nightly refresh reruns the full Glue rebuild each night (about 4 minutes today); it is scheduled, not incremental
 - Scheduled refresh of feature sets v1 and v2 (only v3 and its Feature Store group are refreshed nightly)
-- Final scaling analysis and pricing (a provisional estimate is in `docs/09_cost_and_scaling.md`, not an AWS Pricing Calculator export), presentation, video, and a final abstract (a draft is in `docs/11_abstract.md`)
+- Final scaling analysis and pricing (an estimate is in `docs/09_cost_and_scaling.md`, not an AWS Pricing Calculator export), presentation, video, and a final abstract (a draft is in `docs/11_abstract.md`)
 
 ## ML decisions made (December 10, 2026)
 
