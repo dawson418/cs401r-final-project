@@ -82,7 +82,7 @@
 <body>
 <header>
   <h1>SwarmWatch</h1>
-  <span class="sub">Decisions made by the model, and what they stopped</span>
+  <span class="sub">Honeypot traffic and the demo server</span>
   <span class="spacer"></span>
   <span class="status" id="status">loading…</span>
 </header>
@@ -96,37 +96,37 @@
   <section id="overview">
     <div class="tiles" id="tiles"></div>
     <div class="grid2">
-      <div class="card"><h2>Gateway activity by hour (UTC)</h2><p class="cap">Requests refused vs. legitimate requests served today.</p>
-        <div class="legend"><span><i style="background:var(--s1)"></i>Refused</span><span><i style="background:var(--s2)"></i>Served to authenticated clients</span></div>
+      <div class="card"><h2>Requests by hour (UTC)</h2><p class="cap">Blocked and allowed requests today.</p>
+        <div class="legend"><span><i style="background:var(--s1)"></i>Blocked</span><span><i style="background:var(--s2)"></i>Allowed</span></div>
         <div id="hourly"></div><div id="hourly-table"></div></div>
-      <div class="card"><h2>Honeypot model, latest daily report</h2><p class="cap">What the model saw across all honeypot traffic.</p><div id="honeypot"></div></div>
+      <div class="card"><h2>Latest daily report</h2><p class="cap">All honeypot traffic for the day.</p><div id="honeypot"></div></div>
     </div>
     <p class="cap" id="overview-note"></p>
   </section>
 
   <section id="groups" hidden>
-    <div class="card"><h2>Attacker groups in the latest daily report</h2><p class="cap" id="groups-cap"></p>
+    <div class="card"><h2>Groups in the latest daily report</h2><p class="cap" id="groups-cap"></p>
       <div id="groups-chart"></div><div id="groups-table"></div></div>
-    <div class="card"><h2>New-pattern briefs</h2><p class="cap">Written by an AI model from the model's own decisions when a group surges. No addresses are included.</p><div id="briefs"></div></div>
-    <div class="card"><h2>Groups the gateway decided on today</h2><div id="live-groups"></div></div>
+    <div class="card"><h2>New-pattern briefs</h2><p class="cap">Written by Claude when a group grows suddenly. No IP addresses are included.</p><div id="briefs"></div></div>
+    <div class="card"><h2>Groups seen at the demo server today</h2><div id="live-groups"></div></div>
   </section>
 
   <section id="live" hidden>
     <div class="grid2">
-      <div class="card"><h2>Review queue</h2><p class="cap">Decisions the model wants a person to look at, with why it is here, what the group is, and what the source did. Approve keeps the model's decision; Undo clears the cached decision so the next request is scored again.</p>
+      <div class="card"><h2>Review queue</h2><p class="cap">Sources a person should check. Approve keeps the decision. Undo clears it, so the next request from that IP is scored again.</p>
         <div class="row" id="token-row" hidden><label for="tok">Dashboard token</label><input type="password" id="tok" autocomplete="off"></div>
         <div id="queue"></div></div>
-      <div class="card"><h2>Look up an address</h2><p class="cap">The cached decision and recent gateway events for one source.</p>
+      <div class="card"><h2>IP lookup</h2><p class="cap">Latest decision and recent events for one IP.</p>
         <form class="row" id="lookup-form"><input type="text" id="lookup-ip" placeholder="203.0.113.7" aria-label="IP address" size="22"><button class="go" type="submit">Look up</button></form>
         <div id="lookup-out"></div></div>
     </div>
-    <div class="card"><h2>Live response feed</h2><p class="cap">Newest first, refreshed every few seconds.</p><div id="feed"></div></div>
+    <div class="card"><h2>Event feed</h2><p class="cap">Newest first. Updates every 8 seconds.</p><div id="feed"></div></div>
   </section>
 
   <section id="impact" hidden>
     <div class="tiles" id="impact-tiles"></div>
     <div class="grid2" id="impact-charts"></div>
-    <div class="card"><h2>Scenario suite</h2><p class="cap">Expected and actual outcomes of the staged attacks (docs/SPLIT.md section 8).</p><div id="scenarios"></div></div>
+    <div class="card"><h2>Scenario suite</h2><p class="cap">Result of each staged attack against the demo server.</p><div id="scenarios"></div></div>
     <p class="cap" id="impact-note"></p>
   </section>
 </main>
@@ -284,29 +284,29 @@ async function loadOverview() {
   const { data } = await api("/api/overview");
   const t = data.tiles;
   $("tiles").replaceChildren(
-    tile(fmtInt(t.visitors_scored), "visitors scored by the model today"),
-    tile(fmtInt(t.attackers_stopped), "attackers blocked today"),
-    tile(fmtInt(t.requests_refused), "requests refused today"),
-    tile(fmtInt(t.attacker_groups_live), "attacker groups seen today"),
-    tile(fmtInt(t.legitimate_served), "legitimate requests served"),
-    tile(fmtInt(t.review_queue), "waiting for a person"));
-  stackedColumns($("hourly"), data.hourly, ["stopped", "passed"], ["var(--s1)", "var(--s2)"], ["Refused", "Served"]);
+    tile(fmtInt(t.visitors_scored), "sources scored today"),
+    tile(fmtInt(t.attackers_stopped), "sources blocked today"),
+    tile(fmtInt(t.requests_refused), "requests blocked today"),
+    tile(fmtInt(t.attacker_groups_live), "groups seen today"),
+    tile(fmtInt(t.legitimate_served), "requests allowed today"),
+    tile(fmtInt(t.review_queue), "in the review queue"));
+  stackedColumns($("hourly"), data.hourly, ["stopped", "passed"], ["var(--s1)", "var(--s2)"], ["Blocked", "Allowed"]);
   $("hourly-table").replaceChildren(h("details", {}, h("summary", { text: "Table view" }),
-    table([{ label: "Hour (UTC)", cell: (r) => String(r.hour).padStart(2, "0") + ":00" }, { label: "Refused", num: 1, cell: (r) => fmtInt(r.stopped) }, { label: "Served", num: 1, cell: (r) => fmtInt(r.passed) }],
+    table([{ label: "Hour (UTC)", cell: (r) => String(r.hour).padStart(2, "0") + ":00" }, { label: "Blocked", num: 1, cell: (r) => fmtInt(r.stopped) }, { label: "Allowed", num: 1, cell: (r) => fmtInt(r.passed) }],
       data.hourly.filter((r) => r.stopped || r.passed))));
   const hp = data.honeypot;
   $("honeypot").replaceChildren(!hp ? h("div", { class: "empty", text: "No daily report found." }) : h("div", {},
-    h("p", {}, h("b", { text: fmtInt(hp.ip_days) }), ` IP-days on ${hp.event_date}, sorted into `, h("b", { text: String(hp.groups) }), ` groups by model ${hp.model_version}.`),
-    h("p", {}, "Share the model blocks: ", h("b", { text: fmtPct(hp.blocked_share) })),
+    h("p", {}, h("b", { text: fmtInt(hp.ip_days) }), ` IP-days on ${hp.event_date} in `, h("b", { text: String(hp.groups) }), ` groups (model ${hp.model_version}).`),
+    h("p", {}, "Blocked: ", h("b", { text: fmtPct(hp.blocked_share) })),
     h("div", { class: "alert" }, hp.new_pattern_alert ? tag("▲ New pattern", "warn") : tag("✓ No new pattern", "ok"),
-      h("span", { class: "sub", text: "drift vs. the 7-day median: " + (hp.drift_level || "n/a") }))));
+      h("span", { class: "sub", text: "change vs. the 7-day median: " + (hp.drift_level || "n/a") }))));
   $("overview-note").textContent = data.note;
-  if (t.scoring_failures) $("overview-note").textContent += ` ${t.scoring_failures} scoring failure(s) today: those requests were let through as "monitor".`;
+  if (t.scoring_failures) $("overview-note").textContent += ` ${t.scoring_failures} scoring failure(s) today: those requests were allowed (monitor).`;
 }
 
 async function loadGroups() {
   const { data } = await api("/api/groups");
-  $("groups-cap").textContent = data.event_date ? `${fmtInt(data.ip_days)} IP-days on ${data.event_date}, model ${data.model_version}. Threat level 1 to 5 sets the response: 1 allow, 2 monitor, 3 rate limit, 4 and 5 block.` : "No daily report found.";
+  $("groups-cap").textContent = data.event_date ? `${fmtInt(data.ip_days)} IP-days on ${data.event_date}, model ${data.model_version}. Response by threat level: 1 allow, 2 and 3 monitor, 4 and 5 block.` : "No daily report found.";
   const nameCount = {}; data.groups.forEach((g) => { nameCount[g.name] = (nameCount[g.name] || 0) + 1; });
   hbars($("groups-chart"), data.groups.slice(0, 14).map((g) => ({ label: nameCount[g.name] > 1 ? `${g.name} (${g.group})` : g.name, value: g.ip_days, note: [`Threat level ${g.threat_level}, ${g.attacker_type}`, `Response: ${g.response}`, fmtPct(g.share) + " of the day"] })));
   $("groups-table").replaceChildren(h("details", {}, h("summary", { text: "Table view" }), table([
@@ -318,12 +318,12 @@ async function loadGroups() {
     h("div", {}, h("b", { text: b.name || b.group }), " ", h("span", { class: "sub", text: b.day + " · " + fmtInt(b.facts.ip_days_today) + " IP-days vs. usual " + fmtInt(b.facts.usual_ip_days) })),
     h("div", { text: b.text || "(no brief text)" }))) : [h("div", { class: "empty", text: "No new-pattern alert in the last 14 days." })]));
   $("live-groups").replaceChildren(table([{ label: "Group", cell: (g) => g.name }, { label: "Type", cell: (g) => g.attacker_type }, { label: "Level", num: 1, cell: (g) => String(g.threat_level) },
-    { label: "Visitors", num: 1, cell: (g) => fmtInt(g.visitors) }], data.live, "The gateway has not decided on anyone today."));
+    { label: "Sources", num: 1, cell: (g) => fmtInt(g.visitors) }], data.live, "No sources scored today."));
 }
 
-const KIND = { blocked: ["✕ blocked", "stop"], payload_block: ["✕ payload refused", "stop"], rate_limited: ["◔ rate limited", "warn"], decision: ["● scored", ""],
-  review_queued: ["⚑ needs a person", "warn"], review_approved: ["✓ approved", "ok"], review_undone: ["↺ undone", "warn"], served: ["✓ served", "ok"],
-  auth_denied: ["⊘ no credentials", ""], score_timeout: ["… scoring slow", "warn"], score_error: ["! scoring failed", "warn"] };
+const KIND = { blocked: ["✕ blocked", "stop"], payload_block: ["✕ payload blocked", "stop"], rate_limited: ["◔ rate limited", "warn"], decision: ["● scored", ""],
+  review_queued: ["⚑ review", "warn"], review_approved: ["✓ approved", "ok"], review_undone: ["↺ undone", "warn"], served: ["✓ allowed", "ok"],
+  auth_denied: ["⊘ no auth", ""], score_timeout: ["… timeout", "warn"], score_error: ["! error", "warn"] };
 
 async function loadLive() {
   const [feed, queue, cfg] = await Promise.all([api("/api/feed?limit=60"), api("/api/review-queue"), api("/api/config")]);
@@ -333,9 +333,9 @@ async function loadLive() {
     { label: "Time (UTC)", cell: (e) => clock(e.ts), mono: 1 }, { label: "Source", cell: (e) => e.ip, mono: 1 },
     { label: "Event", cell: (e) => { const k = KIND[e.type] || [e.type, ""]; return tag(k[0], k[1]); } },
     { label: "Group", cell: (e) => (e.decision && e.decision.attacker_group) || "" },
-    { label: "Model said", cell: (e) => (e.decision ? `${e.decision.action} (level ${e.decision.threat_level}, ${fmtPct(e.decision.confidence, 0)})` : "") },
+    { label: "Decision", cell: (e) => (e.decision ? `${e.decision.action} (level ${e.decision.threat_level}, ${fmtPct(e.decision.confidence, 0)})` : "") },
     { label: "Path", cell: (e) => e.path || "", mono: 1 }], feed.data.events, "No events yet today."));
-  $("queue").replaceChildren(...(queue.data.items.length ? queue.data.items.map(reviewCard) : [h("div", { class: "empty", text: "Nothing is waiting." })]));
+  $("queue").replaceChildren(...(queue.data.items.length ? queue.data.items.map(reviewCard) : [h("div", { class: "empty", text: "The queue is empty." })]));
 }
 
 function reviewCard(item) {
@@ -347,24 +347,24 @@ function reviewCard(item) {
   ok.addEventListener("click", () => review(item, "approve")); undo.addEventListener("click", () => review(item, "undo"));
   return h("div", { class: "review" },
     h("div", { class: "rhead" },
-      h("span", {}, h("b", { class: "mono", text: item.ip }), " ", h("span", { class: "sub", text: clock(item.ts) + " UTC · " + (item.method === "SCAN" ? "found by the scan watcher, no request sent" : `${item.method || ""} ${item.path || ""}`.trim()) })),
+      h("span", {}, h("b", { class: "mono", text: item.ip }), " ", h("span", { class: "sub", text: clock(item.ts) + " UTC · " + (item.method === "SCAN" ? "scan watcher (no request sent)" : `${item.method || ""} ${item.path || ""}`.trim()) })),
       h("span", { class: "row", style: "margin:0" }, ok, undo)),
-    h("p", { class: "rwhy", text: d.why || "The model asked for a person to look at this source." }),
+    h("p", { class: "rwhy", text: d.why || "Flagged for review." }),
     h("dl", { class: "rgrid" },
       row("Group", dec.attacker_group ? `${dec.attacker_group}` : "unknown",
         dec.threat_level != null ? ` · threat ${dec.threat_level} of 5` : "", dec.attacker_type ? ` · ${String(dec.attacker_type).replace(/_/g, " ")}` : ""),
       d.summary ? row("Description", d.summary) : [],
-      row("Decision", `${d.model_action || dec.action || "?"} · confidence ${fmtPct(dec.confidence, 0)} · unusualness ${dec.unusualness != null ? Math.round(dec.unusualness * 10) / 10 : "?"}`,
+      row("Decision", `${d.model_action || dec.action || "?"} · ${fmtPct(dec.confidence, 0)} confidence · unusualness ${dec.unusualness != null ? Math.round(dec.unusualness * 10) / 10 : "?"}`,
         dec.decided_by && dec.decided_by !== "group_model" ? ` · ${String(dec.decided_by).replace(/_/g, " ")}` : ""),
       row("Response", d.gateway_did || "?"),
-      gc ? row("Group size", `${fmtInt(gc.ip_days)} IP-days on ${gc.day} (${fmtPct(gc.share, 1)} of traffic); usual response ${gc.usual_response}`) : [],
-      row("Actions", d.facts && d.facts.length ? h("ul", {}, d.facts.map((f) => h("li", { text: f }))) : h("span", { class: "sub", text: "Not recorded for this item (it was queued before behavior details were logged)." })),
-      row("Events today", `${act.events_today || 0} gateway event${act.events_today === 1 ? "" : "s"}${seen ? " (" + seen + ")" : ""}`, act.paths && act.paths.length ? ` · paths ${act.paths.join(", ")}` : "")),
+      gc ? row("Group size", `${fmtInt(gc.ip_days)} IP-days on ${gc.day} (${fmtPct(gc.share, 1)}); usually ${gc.usual_response}`) : [],
+      row("Actions", d.facts && d.facts.length ? h("ul", {}, d.facts.map((f) => h("li", { text: f }))) : h("span", { class: "sub", text: "Not recorded." })),
+      row("Events today", `${act.events_today || 0} event${act.events_today === 1 ? "" : "s"}${seen ? " (" + seen + ")" : ""}`, act.paths && act.paths.length ? ` · paths ${act.paths.join(", ")}` : "")),
     sessionTable(d.sessions));
 }
 
 function sessionTable(sessions) {
-  if (!sessions || !sessions.rows || !sessions.rows.length) return h("p", { class: "sub", text: "Sessions: not recorded for this item." });
+  if (!sessions || !sessions.rows || !sessions.rows.length) return h("p", { class: "sub", text: "Sessions: not recorded." });
   const cell = (v, cls) => h("td", { class: cls || "" }, v == null || v === "" ? "–" : String(v));
   const requests = (r) => h("td", { class: "req" }, r.requests.length ? r.requests.map((q) => h("div", {},
     h("b", { text: `${q.method || ""} ${q.path || ""}`.trim() }), q.ua ? h("span", { class: "sub", text: "  " + q.ua }) : null,
@@ -403,19 +403,19 @@ async function loadImpact() {
   const s = data.series, last = s[s.length - 1];
   const ttb = data.time_to_block, sp = data.scenario_pass;
   $("impact-tiles").replaceChildren(
-    tile(ttb ? ttb.median_s.toFixed(1) + " s" : "–", ttb ? `median time to block (${ttb.sources} sources today)` : "median time to block"),
-    tile(sp ? `${sp.passed} of ${sp.counted}` : "–", "scenarios passing"),
-    tile(last ? fmtPct(last.benign_blocked) : "–", "harmless sources blocked, latest day"),
-    tile(last ? fmtPct(last.blocked_share) : "–", "share of IP-days blocked, latest day"),
-    tile(last && last.unusual_ip_days != null ? fmtInt(last.unusual_ip_days) + " of " + fmtInt(last.ip_days) : "–", "IP-days an analyst is asked to review"));
+    tile(ttb ? ttb.median_s.toFixed(1) + " s" : "–", ttb ? `median time to block (${ttb.sources} sources)` : "median time to block"),
+    tile(sp ? `${sp.passed} of ${sp.counted}` : "–", "scenarios passed"),
+    tile(last ? fmtPct(last.benign_blocked) : "–", "benign IP-days blocked, latest day"),
+    tile(last ? fmtPct(last.blocked_share) : "–", "IP-days blocked, latest day"),
+    tile(last && last.unusual_ip_days != null ? fmtInt(last.unusual_ip_days) + " of " + fmtInt(last.ip_days) : "–", "IP-days flagged for review"));
   const alerts = s.filter((p) => p.new_pattern_alert).map((p) => p.day);
   const card = (title, cap, build) => { const host = h("div"); const c = h("div", { class: "card" }, h("h2", { text: title }), h("p", { class: "cap", text: cap }), host); build(host); return c; };
   const g = data.targets;
   $("impact-charts").replaceChildren(
-    card("Malicious IP-days the model blocks", "Share of GreyNoise-malicious IP-days that were blocked (GreyNoise grades only).", (host) => lineChart(host, s.map((p) => ({ x: p.day, y: p.bad_blocked })), { title: "Blocked", fmt: (v) => fmtPct(v, 0), min: 0, max: 1, target: { value: g.block_coverage_min, label: "target 70%" } })),
-    card("Harmless IP-days wrongly blocked", "Share of GreyNoise-benign IP-days that were blocked. Lower is better.", (host) => lineChart(host, s.map((p) => ({ x: p.day, y: p.benign_blocked })), { title: "Harmless blocked", fmt: (v) => fmtPct(v, 0), min: 0, max: 0.2, target: { value: g.harmless_blocked_max, label: "limit 10%" } })),
-    card("Shift in the group mix (PSI)", "Distance from the 7-day median mix. Orange dots mark days a new-pattern alert fired.", (host) => lineChart(host, s.map((p) => ({ x: p.day, y: p.psi })), { title: "PSI", fmt: (v) => v.toFixed(2), marks: alerts })),
-    card("IP-days per day", "All honeypot IP-days the model scored.", (host) => lineChart(host, s.map((p) => ({ x: p.day, y: p.ip_days })), { title: "IP-days", fmt: fmtInt })));
+    card("Malicious IP-days blocked", "Share of IP-days GreyNoise rates malicious that the model blocked. GreyNoise is used for grading only.", (host) => lineChart(host, s.map((p) => ({ x: p.day, y: p.bad_blocked })), { title: "Blocked", fmt: (v) => fmtPct(v, 0), min: 0, max: 1, target: { value: g.block_coverage_min, label: "target 70%" } })),
+    card("Benign IP-days blocked", "Share of IP-days GreyNoise rates benign that the model blocked. Lower is better.", (host) => lineChart(host, s.map((p) => ({ x: p.day, y: p.benign_blocked })), { title: "Benign blocked", fmt: (v) => fmtPct(v, 0), min: 0, max: 0.2, target: { value: g.harmless_blocked_max, label: "limit 10%" } })),
+    card("Group mix change (PSI)", "How far the day's group mix is from the 7-day median. Dots mark days with a new-pattern alert.", (host) => lineChart(host, s.map((p) => ({ x: p.day, y: p.psi })), { title: "PSI", fmt: (v) => v.toFixed(2), marks: alerts })),
+    card("IP-days per day", "Honeypot IP-days scored each day.", (host) => lineChart(host, s.map((p) => ({ x: p.day, y: p.ip_days })), { title: "IP-days", fmt: fmtInt })));
   $("scenarios").replaceChildren(data.scenarios ? table([
     { label: "#", num: 1, cell: (r) => String(r.scenario) }, { label: "Scenario", cell: (r) => r.name }, { label: "Expected", cell: (r) => r.expected }, { label: "Actual", cell: (r) => r.actual },
     { label: "Result", cell: (r) => (r.passed === null ? tag("skipped") : r.passed ? tag("✓ pass", "ok") : tag("✕ fail", "stop")) }], data.scenarios)

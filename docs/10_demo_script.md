@@ -24,7 +24,7 @@ Keep two windows ready: the dashboard in a browser, and a terminal at the reposi
 
 > "Anyone who touches a honeypot is suspicious by definition. We run two real honeypots, turn what they see into a model every night, and use the same model to protect an MCP server in real time."
 
-Dashboard, **Overview** tab: "visitors scored today", "attackers blocked today".
+Dashboard, **Overview** tab: "sources scored today", "sources blocked today".
 
 ### 2. What the honeypots learned (1.5 min) — dashboard, **Attacker groups** tab
 
