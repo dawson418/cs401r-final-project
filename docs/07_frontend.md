@@ -88,8 +88,7 @@ Findings:
   packet and byte counts, tested through the endpoint, change nothing) and not the missing organization name
   (labeling the source "Amazon.com, Inc." changes nothing). Consequences: there is no "ordinary visitor" control on
   this host (legitimate clients authenticate, scenario 4); scenario 3's clean call without a token now gets 403 from
-  the model before authentication can answer 401, so scenario 3 accepts either; scenario 6 cannot show "unknown
-  behavior is queued for review" until a stimulus the model finds novel is found.
+  the model before authentication can answer 401, so scenario 3 accepts either; scenario 6 needed a different stimulus (below).
 - **Scenario 7 needed a different observation.** Asking the host about a source from that same source adds visits to
   the row being judged (6 of the first run's 36 sessions were the questions), which turned a block into "allow".
   The simulator now learns the probing source's public address (`/__demo/whoami`), probes from one address, and reads
@@ -117,8 +116,27 @@ with the old host; add it to `/etc/swarmwatch/frontend.env` and restart to log s
 **Cold endpoint (found on the fresh machines).** The first full run failed scenarios 1 and 2 and "passed" 6: the
 serverless endpoint had scaled to zero, scoring failed, and the gateway deliberately lets a request through when
 scoring fails (the scan watcher logged `ScoreError`). The front end now scores one inert row at start-up (retrying)
-and every 4 minutes (`--keep-warm-s`, 0 turns it off). With the endpoint warm the result is again 6 of 7. Warm
+and every 4 minutes (`--keep-warm-s`, 0 turns it off). With the endpoint warm the result is again 6 of 7 (scenario 6 was fixed later the same day, see below). Warm
 the endpoint before any demo run, and read a "passed because nothing was scored" result with suspicion.
+
+## Scenario 6 fixed (December 13, later): a stimulus the model finds unusual
+
+Scenario 6 expects unusual behavior to be sent to a person, not blocked. The 70-`GET` stimulus failed because every
+unauthenticated MCP request is a block group, and the review rule never applies to blocks. The rule in `decide()`
+(`src/models/swarmwatch_model.py`): a source more unusual than 99.5% of the training data, in a mild group (threat 1-3),
+gets `notify = analyst_review`; a block below 80% confidence is also held for a person. Hayden's reading was right:
+the old stimulus was not new behavior, and no retraining is needed.
+
+New stimulus (`UDP_SWEEP` in `src/simulator/knock.py`): 300 UDP datagrams of 512 bytes to random ports 20000-65000,
+TTL 128, from one source, no request. Measured by pushing candidate traffic through the real tracker and scoring the
+row on the live endpoint: a grid of 192 UDP sweep shapes was never blocked and 177 came back as review (30-datagram
+sweeps were marginal, so 300). On the real host: "UDP ICMP Random Port Prober", threat 2, monitor,
+`analyst_review`, unusualness 99.84%, and a `review_queued` event (method SCAN) that appears in the dashboard's
+queue. All seven scenarios then passed.
+
+What it shows and does not: the model asks for a person on a rare shape of a known kind of traffic, and never blocks on
+unusual alone. It is not a group the model has never seen. The host's `/__demo/decision` call now also returns
+`review`, `notify`, `unusualness` and `attacker_group`, which the scenario reads.
 
 ## Data check (D1 in `docs/SPLIT.md`), December 13 read-only
 

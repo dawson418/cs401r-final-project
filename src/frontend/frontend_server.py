@@ -156,9 +156,11 @@ class FrontEnd:
             return enforcement.Response(400, {"content-type": "application/json"}, b'{"error": "bad ip"}')
         decision = self.gateway.store.get_decision(ip)
         shown = None if decision is None else {
-            "action": enforcement.policy(decision)[0], "threat_level": decision.get("threat_level"),
+            "action": enforcement.policy(decision)[0], "review": enforcement.policy(decision)[1],
+            "threat_level": decision.get("threat_level"), "attacker_group": decision.get("attacker_group"),
             "attacker_type": decision.get("attacker_type"), "decided_by": decision.get("decided_by"),
-            "confidence": decision.get("confidence")}
+            "confidence": decision.get("confidence"), "unusualness": decision.get("unusualness"),
+            "notify": decision.get("notify")}
         return enforcement.Response(200, {"content-type": "application/json"}, json.dumps({"decision": shown}).encode())
 
     def handle(self, ip, port, local_port, method, path, headers, body, query=""):

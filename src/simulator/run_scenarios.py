@@ -276,17 +276,55 @@ def scenario_5(net, research_ip):
     return result(5, name, expected, f"statuses {statuses}; owner notified: {notified}", passed, "ML", "ML", note)
 
 
-def scenario_6(net):
+def scenario_6(net, knock_target=None, wait_s=25, sender=None):
+    """Unusual behavior goes to a person, not to a block. On the real host the stimulus is a UDP flood to random ports
+    (src/simulator/knock.py UDP_SWEEP): the model rates it a mild group but more unusual than 99.5% of what it was
+    trained on, which is its rule for asking a human. The older stimulus below (70 distinct GET paths) only works
+    against the fake scorer, because the real model blocks any unauthenticated request to an MCP port."""
     name, expected = "Unknown, very unusual behavior", "not auto-blocked; queued for human review"
+    if knock_target:
+        return scenario_6_udp(net, knock_target, wait_s, sender, name, expected)
     net.reset(ODD_IP)
     statuses = [net.send(ODD_IP, "GET", f"/probe-{i}")[0] for i in range(70)]
     found = kinds(net, ODD_IP)
     queued = None if found is None else "review_queued" in found
     passed = 403 not in statuses and queued in (None, True)
-    note = "" if passed else ("Against the real host the model recognizes this as a known web scanner and blocks it at once. It passed "
-                              "before only because unmeasured network values (zeros) hid the fingerprint. A stimulus the model finds "
-                              "truly novel is not known yet.")
+    note = "" if passed else ("Against the real host the model blocks any unauthenticated request to an MCP port as a web scanner. "
+                              "Pass --knock-target to use the UDP-flood stimulus instead.")
     return result(6, name, expected, f"statuses {sorted(set(statuses))}; review queued: {queued}", passed, "ML (to a human)", "ML" if queued else "n/a", note)
+
+
+def scenario_6_udp(net, knock_target, wait_s, sender, name, expected):
+    if not getattr(net, "can_reset", False) or not getattr(net, "can_spoof", False):
+        return skipped(6, name, expected, "needs two --sources, the demo token and a front end with the /__demo calls")
+    sender = sender or send_udp_sweep_from_source
+    asker = ATTACKER_B                                  # the second address asks; ODD_IP uses the first
+    source = net.source_for(ODD_IP)
+    seen_as = net.whoami(ODD_IP)
+    if not seen_as:
+        return skipped(6, name, expected, "could not learn the address the host sees for the probing source")
+    net.reset(ODD_IP)
+    before = net.decision(asker, target=seen_as)
+    try:
+        sent = sender(source, knock_target)
+    except (PermissionError, OSError) as error:
+        return skipped(6, name, expected, f"could not send raw packets ({type(error).__name__}); run as root on the sender")
+    after = None
+    for _ in range(max(int(wait_s // 3), 1)):               # the watcher checks every few seconds
+        time.sleep(3)
+        after = net.decision(asker, target=seen_as)
+        if after:
+            break
+    net.reset(asker, target=seen_as)
+    # the host reports the action after its policy (a low-confidence block shows as monitor) and whether a person is asked
+    passed = before is None and bool(after) and after.get("action") != "block" and bool(after.get("review"))
+    shown = "no decision" if not after else (f"{after.get('action')} (threat {after.get('threat_level')}, {after.get('attacker_group')}, "
+                                             f"unusual {after.get('unusualness')}%, notify {after.get('notify')}, review {after.get('review')})")
+    return result(6, name, expected, f"before: {'no decision' if before is None else before}; after {sent} UDP datagrams and no request: {shown}",
+                  passed, "ML (to a human)", "ML (to a human)" if passed else "none",
+                  "The stimulus is a UDP flood to random high ports (hand-built packets from src/simulator/knock.py). The model rates it "
+                  "a mild group, but more unusual than 99.5% of what it trained on, so it asks for a person instead of blocking. "
+                  "Unusual is not malicious. It is an unusual shape, not a group the model has never seen.")
 
 
 def scenario_7(net, knock_target, wait_s=25, sender=None):
@@ -326,14 +364,20 @@ def scenario_7(net, knock_target, wait_s=25, sender=None):
                   "A visit over HTTP is no useful control on this host: any unauthenticated request to an MCP port is blocked by the model.")
 
 
+def send_udp_sweep_from_source(source, target):
+    import knock
+    return knock.send_udp_sweep(source, socket.gethostbyname(target), **knock.UDP_SWEEP)
+
+
 def send_knocks_from_sources(source, target, ports):
     import knock
     return knock.send_knocks(source, socket.gethostbyname(target), ports, profile="botnet", repeats=15)
 
 
-def run_all(net, token, research_ip, knock_target=None, knock_wait_s=25, knock_sender=None, only=None):
+def run_all(net, token, research_ip, knock_target=None, knock_wait_s=25, knock_sender=None, only=None, udp_sender=None):
     runners = {1: lambda: scenario_1(net), 2: lambda: scenario_2(net), 3: lambda: scenario_3(net),
-               4: lambda: scenario_4(net, token), 5: lambda: scenario_5(net, research_ip), 6: lambda: scenario_6(net),
+               4: lambda: scenario_4(net, token), 5: lambda: scenario_5(net, research_ip),
+               6: lambda: scenario_6(net, knock_target, knock_wait_s, udp_sender),
                7: lambda: scenario_7(net, knock_target, knock_wait_s, knock_sender)}
     return [run() for number, run in runners.items() if not only or number in only]
 

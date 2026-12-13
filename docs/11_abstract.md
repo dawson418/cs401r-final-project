@@ -12,4 +12,4 @@ The same model protects a demo MCP server in real time. Our extension beyond the
 
 **Limits.** Most of the model's catch comes from port scanners that never complete a connection; on requests that do carry data it catches much less, so a payload check and authentication back it up. The attack types are named by an AI model and have not been confirmed by a person.
 
-[Open: the review-queue scenario is waiting on a decision, and the model numbers should be re-checked if Hayden retrains.]
+[Open: re-check the model numbers if Hayden retrains.]

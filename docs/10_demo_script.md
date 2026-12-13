@@ -13,7 +13,7 @@ Run these from the repository on your laptop, with `AWS_PROFILE=final_project`.
 | 1 | `bash scripts/demo-preflight.sh` | Read-only. Checks the last nightly refresh succeeded, yesterday's monitoring report exists, the endpoint is in service, both demo machines and both sensors are running, ingestion is current. Fix any line marked CHECK first. |
 | 2 | Once, on the 15th: `aws lambda invoke --function-name swarmwatch-dev-model-monitor --payload '{"dates":["2026-12-12"]}' --cli-binary-format raw-in-base64-out /dev/stdout` | Replaces the December 12 monitoring report, which was made from a partial day (decided December 13). |
 | 3 | `python3 src/pipeline/deploy_endpoint.py --smoke-only`, about a minute before going live | Warms the scoring endpoint. The host also keeps it warm every four minutes, but warm it yourself, because a cold endpoint fails its first calls and the gateway lets those through. |
-| 4 | `bash scripts/run-demo-scenarios.sh` | Runs all seven scenarios from the sender against our own host and saves the results to `~/swarmwatch-demo/scenario-results.json`. This is the rehearsal and also fills the dashboard's scenario table. About a minute. Scenario 6 fails (see **open** below). |
+| 4 | `bash scripts/run-demo-scenarios.sh` | Runs all seven scenarios from the sender against our own host and saves the results to `~/swarmwatch-demo/scenario-results.json`. This is the rehearsal and also fills the dashboard's scenario table. About a minute. All seven pass (December 13). |
 | 5 | `AWS_PROFILE=final_project make dashboard-local ARGS="--source live --bucket swarmwatch-dev-data-140481250451 --scenario-results $HOME/swarmwatch-demo/scenario-results.json"` then open http://127.0.0.1:8780 | The dashboard on real data. It needs `boto3` in the Python that `make` uses (`pip install -r requirements.txt`, or use the class environment). |
 
 Keep two windows ready: the dashboard in a browser, and a terminal at the repository root. Do not show the demo token, the Secrets Manager screens, raw sessions or attacker addresses on screen.
@@ -54,9 +54,15 @@ Back on the dashboard: **Overview** now shows more blocks; **Live response** sho
 | **4** Legitimate client | "A real client with a token is never scored or blocked." | 12 requests served (200 and 202). |
 | **5** Known research scanner | "A scanner from a published research network is allowed and the owner is told." | Allowed. The source was labeled as a research network by a demo call, so this is a labeled stand-in, not a real scanner. Say that. |
 
-### 5. The review queue (open)
+### 5. Unusual behavior goes to a person (1 min)
 
-**Open, waiting on the meeting with Hayden:** scenario 6 (an unknown, very unusual behavior is sent to a person, not auto-blocked) fails on the real host, because the model recognizes the test traffic as a known web scanner and blocks it at once. Until that is decided, the review queue on the **Live response** tab is empty during the live demo. Options when decided: rework the scenario, or drop it and show the queue on the dashboard's fake data (`make dashboard-local` with no arguments, port 8780).
+| Scenario | What to say | What the table showed |
+|---|---|---|
+| **6** Unusual behavior | "Unusual is not the same as malicious. When something looks unlike almost anything the model trained on, it does not block; it asks a person." | A flood of 300 UDP datagrams to random ports, no request. The model rated it monitor (threat 2) and asked for review, at 99.8% unusualness. Not blocked. |
+
+Then open the **Live response** tab: the item is in the review queue. Click **Approve** or **Undo** to show a person deciding. Say plainly that this is a rare shape of a known kind of traffic, not a group the model has never seen (it was found by testing what the model's review rule reacts to; no retraining, and Hayden's model is unchanged).
+
+Run it on its own with `OUT=/tmp/six.json bash scripts/run-demo-scenarios.sh 6`.
 
 ### 6. Close (1 min) — dashboard, **Impact** tab
 

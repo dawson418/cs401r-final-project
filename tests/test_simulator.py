@@ -106,6 +106,37 @@ def test_knock_scenario_is_skipped_without_root_a_target_or_a_resettable_host():
     assert run_scenarios.scenario_7(StubNet(can_spoof=False), "x", 3, lambda *a: 1)["passed"] is None
 
 
+REVIEW = {"action": "monitor", "review": True, "threat_level": 2, "attacker_group": "UDP ICMP Random Port Prober",
+          "unusualness": 99.87, "notify": "analyst_review", "attacker_type": "udp_icmp_prober"}
+
+
+def test_unusual_behavior_scenario_passes_when_the_model_asks_for_a_person_instead_of_blocking():
+    net = StubNet(before=None, after=REVIEW)
+    calls = []
+    result = run_scenarios.scenario_6(net, "203.0.113.10", wait_s=3, sender=lambda s, t: calls.append((s, t)) or 300)
+    assert result["passed"] is True and calls == [("10.2.0.5", "203.0.113.10")] and len(net.resets) == 2
+    assert {ip for ip, _ in net.asked} == {run_scenarios.ATTACKER_B}
+    # a low-confidence block is also "not auto-blocked, queued for a person"
+    low_block = {"action": "monitor", "review": True, "threat_level": 4, "attacker_type": "port_scanner", "confidence": 0.6}
+    assert run_scenarios.scenario_6(StubNet(None, low_block), "x", 3, lambda *a: 1)["passed"] is True
+
+
+def test_unusual_behavior_scenario_fails_on_a_block_a_missing_review_or_an_old_decision():
+    assert run_scenarios.scenario_6(StubNet(None, BLOCK5), "x", 3, lambda *a: 1)["passed"] is False
+    assert run_scenarios.scenario_6(StubNet(None, {"action": "monitor", "review": False, "threat_level": 2,
+                                                   "attacker_type": "udp_icmp_prober", "notify": "none"}), "x", 3, lambda *a: 1)["passed"] is False
+    assert run_scenarios.scenario_6(StubNet(None, None), "x", 3, lambda *a: 1)["passed"] is False
+    assert run_scenarios.scenario_6(StubNet(REVIEW, REVIEW), "x", 3, lambda *a: 1)["passed"] is False
+
+
+def test_unusual_behavior_scenario_is_skipped_without_root_or_a_resettable_host():
+    def no_root(*a):
+        raise PermissionError
+    assert run_scenarios.scenario_6(StubNet(), "x", 3, no_root)["passed"] is None
+    assert run_scenarios.scenario_6(StubNet(can_reset=False), "x", 3, lambda *a: 1)["passed"] is None
+    assert run_scenarios.scenario_6(StubNet(can_spoof=False), "x", 3, lambda *a: 1)["passed"] is None
+
+
 def test_second_source_address_is_used_only_for_attacker_b():
     net = run_scenarios.Http("http://127.0.0.1:9", False, sources=["10.2.0.5", "10.2.0.6"], token="t")
     assert net.can_spoof and net.can_reset
@@ -146,7 +177,11 @@ def test_decision_call_shows_the_callers_cached_decision_and_needs_the_token():
         assert net.decision("x") is None
         store.put_decision("127.0.0.1", {"action": "block", "threat_level": 5, "attacker_type": "botnet_propagation"}, 100)
         shown = net.decision("x")
-        assert shown["action"] == "block" and shown["threat_level"] == 5
+        assert shown["action"] == "block" and shown["threat_level"] == 5 and shown["review"] is False
+        store.put_decision("127.0.0.1", {"action": "monitor", "threat_level": 2, "attacker_type": "udp_icmp_prober",
+                                         "attacker_group": "G", "unusualness": 99.9, "notify": "analyst_review"}, 100)
+        shown = net.decision("x")
+        assert shown["review"] is True and shown["notify"] == "analyst_review" and shown["unusualness"] == 99.9
         assert run_scenarios.Http(net.base_url, False, sources=["127.0.0.1"], token="bad").decision("x") is False
     finally:
         httpd.shutdown()
