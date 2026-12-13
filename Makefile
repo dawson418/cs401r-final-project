@@ -12,7 +12,7 @@ TF       = terraform -chdir=$(ENV_DIR)
 
 .DEFAULT_GOAL := help
 .PHONY: help env build shell bootstrap init lock fmt validate plan apply up outputs next-steps \
-        install-sensor ssh-sensor set-key probe enable-ingest verify catch-up-ingest build-clean-table build-features load-feature-store test secrets-check destroy
+        install-sensor ssh-sensor set-key probe enable-ingest verify catch-up-ingest build-clean-table build-features load-feature-store set-demo-token gateway-local simulate package-frontend compare-features test secrets-check destroy dashboard-local run-refresh
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  %-16s %s\n", $$1, $$2}'
@@ -86,6 +86,27 @@ build-features: env ## Rebuild and validate the per-IP-per-day feature table (At
 
 load-feature-store: env ## Load the per-IP-per-day features into SageMaker Feature Store
 	$(TOOLS) python3 src/features/load_feature_store.py $(ARGS)
+
+package-frontend: env ## Pack and upload the demo front-end code (the host downloads it at start-up)
+	$(TOOLS) bash scripts/package-frontend.sh
+
+compare-features: ## Check the front end's row builder against the honeypot feature table (CACHE_DIR outside the repo, ARGS for flags)
+	python3 src/frontend/offline_compare.py --cache-dir $(CACHE_DIR) $(ARGS)
+
+set-demo-token: env ## Generate the demo MCP bearer token (Secrets Manager + .secrets/demo-token)
+	$(TOOLS) bash scripts/set-demo-token.sh
+
+gateway-local: ## Run the gateway and demo MCP server locally with the fake scorer (needs only Python)
+	python3 src/gateway/local_server.py $(ARGS)
+
+simulate: ## Run the attack scenario suite in-process (no AWS): make simulate ARGS="--scorer sagemaker" to use the live model
+	python3 src/simulator/run_scenarios.py $(ARGS)
+
+run-refresh: env ## Start the nightly data refresh now; ARGS='{"date":"2026-12-13"}' sets which day counts as yesterday
+	$(TOOLS) bash scripts/run-refresh.sh '$(ARGS)'
+
+dashboard-local: ## Run the dashboard on fake data (needs only Python); ARGS="--source live --bucket <data bucket>" reads the deployed tables
+	python3 src/dashboard/dashboard_server.py $(ARGS)
 
 test: env ## Unit tests
 	$(TOOLS) python3 -m pytest -q

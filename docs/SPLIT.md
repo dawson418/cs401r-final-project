@@ -117,7 +117,7 @@ Full details are in `docs/04_ml_experiment_log.md`. Data covers November 12 to D
 
 **Status (December 12, 2026): H1–H9 are built and running.** Results: `docs/05_evaluation.md`. Model card: `docs/06_model_card.md`. How to run it: `docs/RUNBOOK.md` section 10. Differences from the plan above:
 - H8 monitoring is a Lambda with CloudWatch alarms, not SageMaker Model Monitor.
-- H8 sees a new day only once D2 rebuilds the curated table and features daily.
+- H8 sees a new day once the nightly refresh (D2, deployed December 13) has rebuilt the curated table and features; the refresh runs at 02:00 UTC and monitoring at 07:00 UTC.
 
 ### Dawson: data, enforcement, and demo system
 
@@ -132,13 +132,34 @@ Full details are in `docs/04_ml_experiment_log.md`. Data covers November 12 to D
 | D7 | Dashboard (four screens, section 9) | Shows decisions and impact live during the demo |
 | D8 | Cost estimate (AWS Pricing Calculator) and scaling write-up | In `docs/` |
 
+**Status (December 13, 2026): all of Dawson's tasks D1-D8 are done or drafted, and all seven attack scenarios pass on the real host. The one exception is the AWS API Gateway in D4, which is written but not deployed; a custom packet-capture front end replaces it in the demo.**
+
+| # | Status | What exists | Where |
+|---|---|---|---|
+| D1 | Done | Curated table and features run through December 13. The "data stops at December 5" note was out of date, and the "18 sessions" for sensor 1 was an older snapshot: that sensor ran the F5 profile until December 5, which the MCP filter excludes. About 85% of curated sessions come from the other sensor | `docs/07_frontend.md` (data check) |
+| D2 | Done, deployed | Nightly Step Functions refresh at 02:00 UTC: check ingest, Glue curation and crawler, validate, rebuild feature set v3, validate, load the Feature Store incrementally; any failure alerts through the monitoring SNS topic. Run once by hand on December 13 (8 min 16 s, succeeded). Refreshes only v3 | `docs/08_daily_refresh.md`, `src/refresh/`, module `daily_refresh` |
+| D3 | Done, deployed | Demo MCP server with safe fake tools and token authentication (no shell, folder-restricted files, no internal-address fetches); runs on the front-end host | `src/gateway/mcp_server.py` |
+| D4 | Done, with a change | Enforcement (cached decisions, activity counters, rate limits, allow / monitor / rate limit / block / review queue, allowlist, 60 s cache for non-blocks and 24 h for blocks) runs behind a custom nginx plus packet-capture front end on EC2. The front end reads the TCP handshake to supply the TTL, window, MSS and source-port values the model needs, and a scan watcher scores sources that only knock. **AWS API Gateway + Lambda is written, tested and validated but not deployed.** The cold serverless endpoint is kept warm every 4 minutes by the host | `src/frontend/`, `src/gateway/`, modules `frontend_host` and `gateway`; `docs/07_frontend.md` |
+| D5 | Done, deployed | Payload check (command injection, path traversal, internal-address fetches); catches are logged as events | `src/gateway/payload_check.py` |
+| D6 | Done, 7 of 7 pass | Seven-scenario suite run from a sender machine against the host over SSM; all pass (December 13). Scenario 6 (unusual behavior goes to a person) first failed because the model blocks any unauthenticated MCP request; its stimulus is now a UDP flood to random ports, a rare shape the model rates mild but very unusual, so it monitors and queues review (no retraining; a rare shape, not an unseen group). Results table is saved for the dashboard | `src/simulator/`, `scripts/run-demo-scenarios.sh` |
+| D7 | Done, runs locally | Four-screen dashboard (Overview, Attacker groups, Live response with a review queue and approve/undo, Impact) on the event table and the S3 monitoring reports; tested on fake and live data. Not hosted | `src/dashboard/`, `make dashboard-local` |
+| D8 | Done (an estimate, not a Pricing Calculator export) | Spend to date, monthly cost by part (about $54 a month always on, about $90 with the demo system), data volume, scaling limits in order. | `docs/09_cost_and_scaling.md` |
+
+Also done: a 30-capture comparison of the front end's measurements against GreyNoise's own packet captures (`docs/07_frontend.md`); the two demo machines were rebuilt once to prove a clean boot with no manual step; an AWS budget `swarmwatch-dev-monthly` ($100, alerts to Dawson's email) is applied; `scripts/demo-preflight.sh` checks the whole system before a demo.
+
+Differences from the plan above:
+- Instead of API Gateway, the demo uses the custom front end. The enforcement code is the same. The user's framing is that this is the "beyond the class labs" capability, replacing the API Gateway the course lists; the AWS API Gateway itself is not running.
+- Non-block decisions are cached for 60 seconds, not 24 hours, and are scored again when the IP's MCP activity changes. A block is cached for 24 hours. Section 6 suggested one 24-hour cache; that would let a recon sequence's harmless-looking first request lock in "allow".
+- The December 12 live-endpoint pass of the scenarios came from gateway-built rows whose unmeasured network values were zeros; it is superseded by the December 13 result on the real host. Details in `docs/RUNBOOK.md` section 11.
+- The dashboard is local, not hosted.
+
 ### Shared
 
-- Demo script and walkthrough (the staged attack plays out live on the dashboard)
-- Architecture diagram update
-- Presentation, 3–5 minute video, half-page abstract
+- Demo script and walkthrough: drafted in `docs/10_demo_script.md`. Open: the December 12 monitoring report re-run on the 15th before the presentation.
+- Architecture diagram update: done (`docs/architecture-diagram.png`, regenerated by `scripts/make-architecture-diagram.py`).
+- Half-page abstract: drafted in `docs/11_abstract.md`. Presentation and the 3-5 minute video: not started.
 
-### Can start today
+### Can start today (December 11; historical, all of these have been started)
 
 - **Hayden:** H1, since the features are ready.
 - **Dawson:** D1 and D3, plus D4 against a **fake scoring endpoint** that returns the section 6 JSON.

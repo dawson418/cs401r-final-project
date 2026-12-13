@@ -1,0 +1,251 @@
+"""Dashboard backend and server (src/dashboard), run against the fake data and an in-memory store."""
+
+import json
+import threading
+from datetime import datetime, timezone
+from http.client import HTTPConnection
+
+import pytest
+
+import dashboard_api
+import dashboard_server
+import fake_data
+import stores
+
+NOW = datetime(2026, 12, 13, 15, 30, tzinfo=timezone.utc)
+
+
+def make():
+    store, reports, scenarios = fake_data.build(NOW)
+    store.clock = lambda: NOW.timestamp()
+    return store, dashboard_api.Dashboard(store, reports, scenarios, clock=lambda: NOW.timestamp())
+
+
+def test_overview_counts_match_the_event_log():
+    store, dash = make()
+    events = store.events("2026-12-13", 1000)
+    tiles = dash.overview()["tiles"]
+    assert tiles["attackers_stopped"] == len({e["ip"] for e in events if e["type"] in ("blocked", "payload_block")})
+    assert tiles["requests_refused"] == sum(e["type"] in ("blocked", "payload_block", "rate_limited") for e in events)
+    assert tiles["legitimate_served"] == sum(e["type"] == "served" for e in events)
+    assert tiles["review_queue"] == 3 and tiles["scoring_failures"] == 1
+
+
+def test_overview_hourly_adds_up_to_the_tiles():
+    _, dash = make()
+    data = dash.overview()
+    assert len(data["hourly"]) == 24
+    assert sum(h["stopped"] for h in data["hourly"]) == data["tiles"]["requests_refused"]
+    assert sum(h["passed"] for h in data["hourly"]) == data["tiles"]["legitimate_served"]
+
+
+def test_overview_for_an_empty_day_is_zeroes_not_an_error():
+    _, dash = make()
+    data = dash.overview("2026-01-01")
+    assert data["tiles"]["visitors_scored"] == 0 and data["tiles"]["requests_refused"] == 0
+
+
+def test_groups_come_from_the_latest_report_with_the_playbook_response():
+    _, dash = make()
+    data = dash.groups()
+    assert data["event_date"] == "2026-12-13" and len(data["groups"]) == 8
+    by_name = {g["name"]: g for g in data["groups"]}
+    assert by_name["Residential botnet propagation"]["response"] == "block"
+    assert by_name["Research scanners (published ranges)"]["response"] == "allow"
+    assert by_name["Web path scanners"]["response"] == "rate_limit"
+    assert abs(sum(g["share"] for g in data["groups"]) - 1) < 0.01
+    assert [g["ip_days"] for g in data["groups"]] == sorted((g["ip_days"] for g in data["groups"]), reverse=True)
+
+
+def test_groups_include_recent_new_pattern_briefs_and_live_groups():
+    _, dash = make()
+    data = dash.groups()
+    assert len(data["briefs"]) == 1 and data["briefs"][0]["day"] == "2026-12-04"
+    assert "ip" not in json.dumps(data["briefs"]).lower().replace("ip_days", "")  # briefs carry no addresses
+    assert data["live"] and all(g["visitors"] > 0 for g in data["live"])
+
+
+def test_groups_without_any_report_is_empty_not_an_error():
+    store = stores.MemoryStore()
+    dash = dashboard_api.Dashboard(store, fake_data.DictReports({}), None, clock=lambda: NOW.timestamp())
+    assert dash.groups()["groups"] == [] and dash.impact()["series"] == []
+
+
+def test_review_queue_and_approve_removes_the_item():
+    store, dash = make()
+    item = dash.review_queue()["items"][0]
+    status, body = dash.review(item["request_id"], item["ip"], "approve", "tester")
+    assert status == 200 and body["ok"]
+    assert item["request_id"] not in {i["request_id"] for i in dash.review_queue()["items"]}
+    logged = [e for e in store.events("2026-12-13", 1000) if e["type"] == "review_approved"]
+    assert logged and logged[0]["reviewer"] == "tester" and logged[0]["ip"] == item["ip"]
+
+
+def test_undo_clears_the_cached_decision_and_logs_it():
+    store, dash = make()
+    item = dash.review_queue()["items"][0]
+    store.put_decision(item["ip"], {"action": "monitor"}, 600)
+    assert dash.review(item["request_id"], item["ip"], "undo", None)[0] == 200
+    assert store.get_decision(item["ip"]) is None
+    assert any(e["type"] == "review_undone" for e in store.events("2026-12-13", 1000))
+
+
+def test_review_rejects_bad_input_and_unknown_items():
+    _, dash = make()
+    item = dash.review_queue()["items"][0]
+    assert dash.review(item["request_id"], "not-an-ip", "approve", None)[0] == 400
+    assert dash.review(item["request_id"], item["ip"], "delete", None)[0] == 400
+    assert dash.review("nope", item["ip"], "approve", None)[0] == 404
+    dash.review(item["request_id"], item["ip"], "approve", None)
+    assert dash.review(item["request_id"], item["ip"], "approve", None)[0] == 404   # already resolved
+
+
+def test_lookup_returns_cached_decision_and_history():
+    _, dash = make()
+    status, body = dash.lookup("203.0.113.10")
+    assert status == 200 and body["cached_decision"]["action"] == "block"
+    assert {e["type"] for e in body["events"]} >= {"decision", "blocked"}
+
+
+def test_lookup_of_a_stranger_says_so_and_bad_input_is_a_400():
+    _, dash = make()
+    status, body = dash.lookup("203.0.113.250")
+    assert status == 200 and body["cached_decision"] is None and body["events"] == [] and body["note"]
+    assert dash.lookup("drop table")[0] == 400 and dash.lookup("")[0] == 400
+
+
+def test_impact_series_targets_and_scenarios():
+    _, dash = make()
+    data = dash.impact(14)
+    assert len(data["series"]) == 14
+    assert data["targets"] == {"harmless_blocked_max": 0.10, "block_coverage_min": 0.70}
+    assert data["scenario_pass"] == {"passed": 6, "counted": 7}
+    assert any(p["new_pattern_alert"] for p in data["series"])
+    assert all(p["unusual_ip_days"] is not None for p in data["series"])
+
+
+def test_scenario_pass_ignores_skipped_scenarios():
+    store, dash = make()
+    dash.scenarios = lambda: [{"scenario": 1, "passed": True}, {"scenario": 2, "passed": None}, {"scenario": 3, "passed": False}]
+    assert dash.impact(3)["scenario_pass"] == {"passed": 1, "counted": 2}
+
+
+def test_time_to_block_measures_first_event_to_block():
+    store = stores.MemoryStore()
+    base = {"event_date": "2026-12-13", "method": "GET", "path": "/"}
+    store.log_event({**base, "ts": "2026-12-13T10:00:00.000Z", "request_id": "a", "ip": "1.1.1.1", "type": "decision"})
+    store.log_event({**base, "ts": "2026-12-13T10:00:03.000Z", "request_id": "b", "ip": "1.1.1.1", "type": "blocked"})
+    store.log_event({**base, "ts": "2026-12-13T10:00:00.000Z", "request_id": "c", "ip": "2.2.2.2", "type": "decision"})
+    dash = dashboard_api.Dashboard(store, fake_data.DictReports({}), None, clock=lambda: NOW.timestamp())
+    assert dash.time_to_block() == {"sources": 1, "median_s": 3.0, "max_s": 3.0}
+
+
+def test_route_dispatch_and_unknown_paths():
+    _, dash = make()
+    assert dash.route("GET", "/api/overview", {}, {})[0] == 200
+    assert dash.route("GET", "/api/lookup", {"ip": "203.0.113.10"}, {})[0] == 200
+    assert dash.route("GET", "/api/nope", {}, {})[0] == 404
+    assert dash.route("POST", "/api/overview", {}, {})[0] == 404
+
+
+def test_feed_limit_is_clamped():
+    _, dash = make()
+    assert len(dash.feed(limit=5)["events"]) == 5
+    assert len(dash.feed(limit=100000)["events"]) <= 300
+
+
+def test_fake_data_uses_only_documentation_addresses():
+    store, _ = make()
+    for event in store.events("2026-12-13", 1000):
+        assert event["ip"].startswith(("203.0.113.", "198.51.100.", "192.0.2."))
+
+
+# ── HTTP server ──────────────────────────────────────────────────────────────
+@pytest.fixture()
+def server():
+    _, dash = make()
+    httpd = dashboard_server._Server(("127.0.0.1", 0), dashboard_server.make_handler(dash, "secret-token"))
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    yield httpd.server_address[1], dash
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def call(port, method, path, body=None, headers=None):
+    conn = HTTPConnection("127.0.0.1", port, timeout=5)
+    conn.request(method, path, body=json.dumps(body) if body is not None else None, headers=headers or {})
+    response = conn.getresponse()
+    raw = response.read()
+    conn.close()
+    return response.status, response.getheader("Content-Type"), raw
+
+
+def test_server_serves_the_page_and_api_with_safe_headers(server):
+    port, _ = server
+    status, ctype, body = call(port, "GET", "/")
+    assert status == 200 and ctype.startswith("text/html") and b"SwarmWatch" in body
+    status, ctype, body = call(port, "GET", "/api/overview")
+    assert status == 200 and json.loads(body)["tiles"]["review_queue"] == 3
+
+
+def test_server_writes_need_the_token(server):
+    port, dash = server
+    item = dash.review_queue()["items"][0]
+    payload = {"request_id": item["request_id"], "ip": item["ip"], "verdict": "approve"}
+    assert call(port, "POST", "/api/review", payload)[0] == 401
+    assert call(port, "POST", "/api/review", payload, {"X-Dashboard-Token": "wrong"})[0] == 401
+    assert len(dash.review_queue()["items"]) == 3
+    assert call(port, "POST", "/api/review", payload, {"X-Dashboard-Token": "secret-token"})[0] == 200
+    assert len(dash.review_queue()["items"]) == 2
+
+
+def test_server_config_reports_that_writes_need_a_token(server):
+    port, _ = server
+    assert json.loads(call(port, "GET", "/api/config")[2]) == {"write_requires_token": True}
+
+
+def test_server_rejects_bad_json_and_oversized_bodies(server):
+    port, _ = server
+    headers = {"X-Dashboard-Token": "secret-token"}
+    conn = HTTPConnection("127.0.0.1", port, timeout=5)
+    conn.request("POST", "/api/review", body=b"{not json", headers=headers)
+    assert conn.getresponse().status == 400
+    conn.close()
+    conn = HTTPConnection("127.0.0.1", port, timeout=5)
+    conn.request("POST", "/api/review", body=b"x" * 9000, headers=headers)
+    assert conn.getresponse().status == 413
+    conn.close()
+
+
+def test_server_turns_a_broken_source_into_a_502_not_a_crash(server):
+    port, dash = server
+    dash.store = None
+    assert call(port, "GET", "/api/overview")[0] == 502
+    assert call(port, "GET", "/api/config")[0] == 200
+
+
+class _NoSuchKey(Exception):
+    pass
+
+
+def test_s3_reports_reads_the_daily_report_key_and_caches():
+    NoSuchKey = _NoSuchKey
+
+    class Client:
+        exceptions = type("exceptions", (), {"NoSuchKey": NoSuchKey})
+        calls = []
+
+        def get_object(self, Bucket, Key):
+            self.calls.append(Key)
+            if "2026-12-12" not in Key:
+                raise NoSuchKey()
+            import io
+            return {"Body": io.BytesIO(b'{"event_date": "2026-12-12"}')}
+
+    client = Client()
+    reports = dashboard_server.S3Reports("bucket", client=client)
+    assert reports.get("2026-12-12") == {"event_date": "2026-12-12"}
+    assert reports.get("2026-12-12") == {"event_date": "2026-12-12"}
+    assert reports.get("2026-12-11") is None
+    assert client.calls == ["monitoring/daily/event_date=2026-12-12/report.json", "monitoring/daily/event_date=2026-12-11/report.json"]
