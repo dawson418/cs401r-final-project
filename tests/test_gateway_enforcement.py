@@ -267,3 +267,18 @@ def test_feature_row_uses_only_what_a_gateway_can_see():
     assert row["f_mcp_initialize"] == 1 and row["f_active_span_s"] == 12.5 and row["f_share_with_data"] == 0.75
     assert row["f_mean_src_ttl"] == 64                      # a configured stand-in survives
     assert "f_tcp_window" not in row                        # fingerprint features are not invented
+
+
+def test_review_events_log_the_behavior_evidence_and_group_summary_but_no_address_or_text():
+    class Rich(Fixed):
+        def score(self, row):
+            decision = super().score(row)
+            return {**decision, "group": "s1-5", "group_summary": "A summary of the group."}
+    gw, store, _, _ = make(scorer=Rich(attacker_type="new_pattern", action="monitor", notify="analyst_review", threat_level=2))
+    gw.handle("203.0.113.91", "GET", "/probe", {}, b"")
+    event = next(e for e in store.events("2027-01-15") if e["type"] == "review_queued")
+    assert event["decision"]["group"] == "s1-5" and event["decision"]["group_summary"] == "A summary of the group."
+    assert event["enforced_action"] == "monitor"
+    evidence = event["evidence"]
+    assert evidence["f_sessions"] >= 1 and all(isinstance(v, (int, float, str)) for v in evidence.values())
+    assert "203.0.113.91" not in json.dumps(evidence) and "/probe" not in json.dumps(evidence)

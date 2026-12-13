@@ -60,7 +60,7 @@ Back on the dashboard: **Overview** now shows more blocks; **Live response** sho
 |---|---|---|
 | **6** Unusual behavior | "Unusual is not the same as malicious. When something looks unlike almost anything the model trained on, it does not block; it asks a person." | A flood of 300 UDP datagrams to random ports, no request. The model rated it monitor (threat 2) and asked for review, at 99.8% unusualness. Not blocked. |
 
-Then open the **Live response** tab: the item is in the review queue. Click **Approve** or **Undo** to show a person deciding. Say plainly that this is a rare shape of a known kind of traffic, not a group the model has never seen (it was found by testing what the model's review rule reacts to; no retraining, and Hayden's model is unchanged).
+Then open the **Live response** tab: the item is in the review queue. Walk through the card: why it is there, the group the model chose and what that group is, "What it did" (about 300 connections to about 290 different ports, all UDP, no web request), and what the gateway did (let it through, flagged it). That is what a person needs to decide. Click **Approve** or **Undo** to show a person deciding. Say plainly that this is a rare shape of a known kind of traffic, not a group the model has never seen (it was found by testing what the model's review rule reacts to; no retraining, and Hayden's model is unchanged).
 
 Run it on its own with `OUT=/tmp/six.json bash scripts/run-demo-scenarios.sh 6`.
 

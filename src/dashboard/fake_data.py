@@ -125,13 +125,31 @@ def make_events(store, now, seed=11):
     event(start + timedelta(seconds=elapsed // 2), "198.51.100.200", "decision", path="/mcp", decision=research, enforced_action="allow")
     for i in range(30):                    # the legitimate authenticated client
         event(start + timedelta(seconds=rng.randint(0, elapsed)), "192.0.2.10", "served", status=200)
-    odd = decision("Unrecognized behavior", "new_pattern", 2, "monitor", 0.4, "analyst_review", auto=False,
-                   reasons=["very unusual: top 0.4% of the day"], unusual=99.6)
-    for i in range(3):
+    odd = decision(GROUPS[5][1], "udp_icmp_prober", 3, "monitor", 1.0, "analyst_review",
+                   reasons=[f"behaves like group '{GROUPS[5][1]}' (threat 3/5, 100% match)",
+                            "more unusual than 99.8% of attackers seen in training"], unusual=99.8)
+    odd.update(group="g-5", group_summary="Sends UDP datagrams and ICMP pings to many ports, mostly from hosting networks; "
+                                          "rarely follows up with a request.")
+    odd_evidence = {"f_sessions": 300, "f_distinct_dst_ports": 289, "f_share_udp": 1.0, "f_share_other_ports": 1.0,
+                    "f_mean_src_ttl": 128, "f_mean_bytes": 540, "f_active_span_s": 24, "f_http_sessions": 0}
+    for i in range(2):
         ip = f"203.0.113.{200 + i}"
         t0 = start + timedelta(seconds=rng.randint(60, max(elapsed - 60, 61)))
-        event(t0, ip, "decision", path="/mcp", decision=odd, enforced_action="monitor")
-        event(t0, ip, "review_queued", path="/mcp", decision=odd)
+        event(t0, ip, "decision", path="-", method="SCAN", decision=odd, enforced_action="monitor")
+        event(t0, ip, "review_queued", path="-", method="SCAN", decision=odd, enforced_action="monitor", evidence=odd_evidence)
+    # a block the model was not sure enough about to enforce on its own
+    unsure = decision(GROUPS[0][1], "mass_port_scanner", 4, "block", 0.62, "security_team_digest", auto=False,
+                      reasons=[f"behaves like group '{GROUPS[0][1]}' (threat 4/5, 62% match)",
+                               "match 62% is below the auto-block bar 80%; waiting for a human"], unusual=88.0)
+    unsure.update(group="g-0", group_summary="Cloud-hosted machines sending bare SYN packets to HTTPS and other common ports, "
+                                            "from many source ports.")
+    ip = "203.0.113.210"
+    t0 = start + timedelta(seconds=elapsed // 3)
+    event(t0, ip, "decision", path="/", method="GET", decision=unsure, enforced_action="monitor")
+    event(t0, ip, "review_queued", path="/", method="GET", decision=unsure, enforced_action="monitor",
+          evidence={"f_sessions": 12, "f_distinct_dst_ports": 3, "f_share_tcp": 1.0, "f_share_syn_only": 0.83, "f_share_port_443": 0.5,
+                    "f_share_other_ports": 0.5, "f_mean_src_ttl": 54, "f_tcp_window": 29200, "f_http_sessions": 2,
+                    "f_distinct_http_paths": 2, "f_active_span_s": 5400, "org": "Example Cloud Hosting Ltd"})
     event(start + timedelta(seconds=elapsed - 5), "203.0.113.99", "score_timeout")
     return store
 

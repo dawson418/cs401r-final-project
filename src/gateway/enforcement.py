@@ -107,6 +107,22 @@ VOLUME_BASIS_KEYS = ("f_sessions", "f_distinct_http_paths")
 BASIS_KEYS = MCP_BASIS_KEYS + VOLUME_BASIS_KEYS
 
 
+# What a person reviewing a decision is shown about the source's behavior. Counts, shares and network values only: no
+# addresses, no request text, no credentials. It is logged with the review_queued event.
+EVIDENCE_KEYS = (
+    "f_sessions", "f_active_span_s", "f_distinct_dst_ports", "f_share_tcp", "f_share_udp", "f_share_icmp", "f_share_syn_only",
+    "f_share_with_data", "f_share_telnet", "f_share_ssh", "f_share_rdp", "f_share_sip", "f_share_database", "f_share_port_443",
+    "f_share_web_alt_ports", "f_share_mcp_ports", "f_share_other_ports", "f_http_sessions", "f_distinct_http_paths",
+    "f_mcp_sessions", "f_mean_src_ttl", "f_tcp_window", "f_src_port_spread", "f_mean_packets", "f_mean_bytes")
+
+
+def evidence(row):
+    out = {k: round(float(row[k]), 3) for k in EVIDENCE_KEYS if isinstance(row.get(k), (int, float)) and not isinstance(row.get(k), bool)}
+    if isinstance(row.get("ctx_org"), str) and row["ctx_org"]:
+        out["org"] = row["ctx_org"][:80]
+    return out
+
+
 def is_stale(decision, row):
     """A non-block decision is out of date once the visitor's MCP activity changed or its volume doubled."""
     basis = decision.get("_basis")
@@ -185,7 +201,7 @@ class Gateway:
         self.store.put_decision(ctx["ip"], decision, ttl)
         self._event(ctx, "decision", decision=decision, enforced_action=action)
         if review:
-            self._event(ctx, "review_queued", decision=decision)
+            self._event(ctx, "review_queued", decision=decision, enforced_action=action, evidence=evidence(row))
         return action
 
     def _enforce(self, ctx, counters):
@@ -241,6 +257,7 @@ class Gateway:
             event["decision"] = {k: decision.get(k) for k in (
                 "attacker_group", "attacker_type", "threat_level", "confidence", "unusualness", "action", "notify",
                 "auto", "reasons", "model_version", "decided_by", "found")}
+            event["decision"].update({k: decision[k] for k in ("group", "group_summary") if decision.get(k)})
         try:
             self.store.log_event(event)
         except Exception:  # logging must never take the gateway down
