@@ -52,7 +52,7 @@ def test_groups_come_from_the_latest_report_with_the_playbook_response():
     by_name = {g["name"]: g for g in data["groups"]}
     assert by_name["Residential botnet propagation"]["response"] == "block"
     assert by_name["Research scanners (published ranges)"]["response"] == "allow"
-    assert by_name["Web path scanners"]["response"] == "rate_limit"
+    assert by_name["Web path scanners"]["response"] == "monitor"      # threat 3 is watched, not slowed (the model's playbook)
     assert abs(sum(g["share"] for g in data["groups"]) - 1) < 0.01
     assert [g["ip_days"] for g in data["groups"]] == sorted((g["ip_days"] for g in data["groups"]), reverse=True)
 
@@ -249,3 +249,93 @@ def test_s3_reports_reads_the_daily_report_key_and_caches():
     assert reports.get("2026-12-12") == {"event_date": "2026-12-12"}
     assert reports.get("2026-12-11") is None
     assert client.calls == ["monitoring/daily/event_date=2026-12-12/report.json", "monitoring/daily/event_date=2026-12-11/report.json"]
+
+
+def test_since_hides_earlier_events_without_touching_the_log():
+    store, dash = make()
+    before = len(store.events("2026-12-13", 1000))
+    dash.since = NOW.timestamp() + 1                       # after every event in the fake day
+    data = dash.overview()
+    assert data["tiles"]["visitors_scored"] == 0 and data["tiles"]["requests_refused"] == 0
+    assert data["tiles"]["review_queue"] == 0 and dash.feed()["events"] == []
+    assert "since 15:30 UTC" in data["note"] and "not deleted" in data["note"]
+    assert len(store.events("2026-12-13", 1000)) == before   # nothing deleted
+    assert dash.groups()["event_date"] == "2026-12-13"       # daily reports are unaffected
+
+
+def test_since_keeps_only_events_logged_after_it():
+    store, dash = make()
+    events = sorted(store.events("2026-12-13", 1000), key=lambda e: e["ts"])
+    middle = dashboard_api._parse_ts(events[len(events) // 2]["ts"]).timestamp()
+    dash.since = middle
+    kept = dash._events("2026-12-13")
+    assert 0 < len(kept) < len(events)
+    assert all(dashboard_api._parse_ts(e["ts"]).timestamp() >= middle for e in kept)
+
+
+def test_parse_since_accepts_now_and_iso_times():
+    assert dashboard_server.parse_since("now", now=100.0) == 100.0
+    assert dashboard_server.parse_since("2026-12-13T21:00:00Z") == datetime(2026, 12, 13, 21, tzinfo=timezone.utc).timestamp()
+    assert dashboard_server.parse_since("2026-12-13T21:00:00") == dashboard_server.parse_since("2026-12-13T21:00:00+00:00")
+    with pytest.raises(ValueError):
+        dashboard_server.parse_since("tomorrow")
+
+
+def test_scenario_results_older_than_since_are_ignored_until_the_suite_runs_again(tmp_path):
+    path = tmp_path / "results.json"
+    path.write_text('[{"scenario": 1, "passed": true}]')
+    import os
+    os.utime(path, (1000, 1000))
+    assert dashboard_server.file_scenarios(str(path), since=2000)() is None
+    assert dashboard_server.file_scenarios(str(path), since=500)() == [{"scenario": 1, "passed": True}]
+    assert dashboard_server.file_scenarios(str(path))() == [{"scenario": 1, "passed": True}]
+
+
+def test_review_items_carry_why_the_group_what_it_did_and_what_else_was_seen():
+    _, dash = make()
+    items = {i["ip"]: i for i in dash.review_queue()["items"]}
+    unusual, held = items["203.0.113.200"], items["203.0.113.210"]
+    d = unusual["detail"]
+    assert "more unusual than 99.8%" in d["why"] and "did not block" in d["why"]
+    assert d["summary"].startswith("Sends UDP datagrams") and d["gateway_did"] == "monitor"
+    assert d["group_context"]["ip_days"] > 0 and d["group_context"]["usual_response"] == "monitor"
+    assert d["has_evidence"] and "Never sent a web request" in d["facts"] and "Protocols: UDP 100%" in d["facts"]
+    assert d["activity"]["events_today"] == 2 and d["activity"]["by_type"] == {"decision": 1, "review_queued": 1}
+    h = held["detail"]
+    assert "wanted to block" in h["why"] and "62%" in h["why"] and h["gateway_did"] == "monitored (not blocked)"
+    assert h["activity"]["paths"] == ["/"]
+
+
+def test_a_review_item_without_logged_behavior_says_so_instead_of_failing():
+    store, dash = make()
+    store.log_event({"ts": "2026-12-13T15:00:00.000Z", "event_date": "2026-12-13", "request_id": "old1", "ip": "203.0.113.250",
+                     "type": "review_queued", "method": "GET", "path": "/mcp",
+                     "decision": {"attacker_group": "Old group", "action": "monitor", "notify": "analyst_review", "unusualness": 99.7}})
+    item = next(i for i in dash.review_queue()["items"] if i["ip"] == "203.0.113.250")
+    assert item["detail"]["has_evidence"] is False and item["detail"]["facts"] == []
+    assert item["detail"]["summary"] is None and item["detail"]["group_context"] is None
+
+
+def test_evidence_facts_are_plain_sentences_and_skip_what_is_zero():
+    facts = dashboard_api.evidence_facts({"f_sessions": 1, "f_distinct_dst_ports": 1, "f_share_tcp": 1.0, "f_share_udp": 0.0,
+                                          "f_http_sessions": 5, "f_distinct_http_paths": 1, "f_mcp_sessions": 2,
+                                          "f_share_mcp_ports": 1.0, "f_active_span_s": 7200, "org": "Example Net"})
+    assert facts[0] == "1 connection today, to 1 different port"
+    assert "Protocols: TCP 100%" in facts and not any("UDP" in f for f in facts)
+    assert "Sent 5 web requests across 1 distinct path" in facts and "2 MCP sessions" in facts
+    assert "Aimed at: MCP ports 100%" in facts and "Active over 2.0 h" in facts and facts[-1] == "Network owner: Example Net"
+    assert dashboard_api.evidence_facts(None) == [] and dashboard_api.evidence_facts({}) == []
+
+
+def test_review_detail_passes_the_session_rows_through_and_old_items_have_none():
+    store, dash = make()
+    items = {i["ip"]: i for i in dash.review_queue()["items"]}
+    sessions = items["203.0.113.200"]["detail"]["sessions"]
+    assert sessions["total"] == 300 and len(sessions["rows"]) == 25 and sessions["rows"][0]["proto"] == "udp"
+    web = items["203.0.113.210"]["detail"]["sessions"]
+    assert any(r["requests"] and r["requests"][0]["method"] == "POST" for r in web["rows"])
+    store.log_event({"ts": "2026-12-13T15:00:00.000Z", "event_date": "2026-12-13", "request_id": "old2", "ip": "203.0.113.251",
+                     "type": "review_queued", "method": "GET", "path": "/mcp", "decision": {"action": "monitor", "notify": "analyst_review"}})
+    old = next(i for i in dash.review_queue()["items"] if i["ip"] == "203.0.113.251")
+    assert old["detail"]["sessions"] is None
+    assert "sessions" not in dash.feed()["events"][0]          # the feed stays small: sessions are only in the queue detail

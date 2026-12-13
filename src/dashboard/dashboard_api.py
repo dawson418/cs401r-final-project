@@ -20,7 +20,8 @@ from datetime import date, datetime, timedelta, timezone
 EVENT_LIMIT = 1000
 REVIEW_VERDICTS = {"approve": "review_approved", "undo": "review_undone"}
 # docs/SPLIT.md section 6: what each threat level does
-LEVEL_ACTION = {1: "allow", 2: "monitor", 3: "rate_limit", 4: "block", 5: "block"}
+# the model's playbook (THREAT_PLAYBOOK in src/models/swarmwatch_model.py): threat 3 is watched, not slowed
+LEVEL_ACTION = {1: "allow", 2: "monitor", 3: "monitor", 4: "block", 5: "block"}
 STOPPED = {"blocked", "payload_block", "rate_limited"}
 HARMLESS_BLOCKED_TARGET = 0.10      # CLAUDE.md quality bar
 BLOCK_COVERAGE_TARGET = 0.70
@@ -49,7 +50,7 @@ def _decision_view(decision):
     if not decision:
         return None
     keys = ("attacker_group", "attacker_type", "threat_level", "confidence", "unusualness", "action", "notify",
-            "auto", "reasons", "model_version", "decided_by", "found")
+            "auto", "reasons", "model_version", "decided_by", "found", "group", "group_summary")
     return {k: decision.get(k) for k in keys if k in decision}
 
 
@@ -57,22 +58,97 @@ def _event_view(event):
     view = {k: event.get(k) for k in ("ts", "request_id", "ip", "type", "method", "path", "status") if k in event}
     if event.get("decision"):
         view["decision"] = _decision_view(event["decision"])
-    for key in ("reviewer", "verdict", "rule", "classes", "error"):
+    for key in ("reviewer", "verdict", "rule", "classes", "error", "enforced_action", "evidence"):
         if key in event:
             view[key] = event[key]
     return view
 
 
+def _duration(seconds):
+    seconds = int(seconds)
+    if seconds < 90:
+        return f"{seconds} s"
+    return f"{seconds // 60} min" if seconds < 5400 else f"{seconds / 3600:.1f} h"
+
+
+def _pct(share):
+    return f"{round(share * 100)}%"
+
+
+def evidence_facts(ev):
+    """The behavior record the gateway logged with a review item, as short plain sentences a person can read."""
+    if not ev:
+        return []
+    facts = []
+    n, ports = ev.get("f_sessions"), ev.get("f_distinct_dst_ports")
+    if n:
+        facts.append(f"{round(n)} connection{'s' if round(n) != 1 else ''} today" +
+                     (f", to {round(ports)} different port{'s' if round(ports) != 1 else ''}" if ports else ""))
+    mix = [f"{name} {_pct(ev[key])}" for key, name in (("f_share_tcp", "TCP"), ("f_share_udp", "UDP"), ("f_share_icmp", "ICMP"))
+           if ev.get(key)]
+    if mix:
+        facts.append("Protocols: " + ", ".join(mix))
+    if ev.get("f_share_syn_only"):
+        facts.append(f"{_pct(ev['f_share_syn_only'])} of connections were bare SYN probes that never completed")
+    if ev.get("f_http_sessions"):
+        paths = round(ev.get("f_distinct_http_paths") or 0)
+        facts.append(f"Sent {round(ev['f_http_sessions'])} web request{'s' if round(ev['f_http_sessions']) != 1 else ''}" +
+                     (f" across {paths} distinct path{'s' if paths != 1 else ''}" if paths else ""))
+    elif n:
+        facts.append("Never sent a web request")
+    if ev.get("f_mcp_sessions"):
+        facts.append(f"{round(ev['f_mcp_sessions'])} MCP session{'s' if round(ev['f_mcp_sessions']) != 1 else ''}")
+    targeted = [f"{name} {_pct(ev[key])}" for key, name in (
+        ("f_share_mcp_ports", "MCP ports"), ("f_share_telnet", "telnet"), ("f_share_ssh", "SSH"), ("f_share_rdp", "RDP"),
+        ("f_share_sip", "SIP"), ("f_share_database", "database ports"), ("f_share_port_443", "port 443"),
+        ("f_share_web_alt_ports", "alternate web ports"), ("f_share_other_ports", "other ports")) if ev.get(key)]
+    if targeted:
+        facts.append("Aimed at: " + ", ".join(targeted))
+    look = []
+    if ev.get("f_mean_src_ttl"):
+        look.append(f"TTL about {round(ev['f_mean_src_ttl'])}")
+    if ev.get("f_tcp_window"):
+        look.append(f"TCP window {round(ev['f_tcp_window'])}")
+    if ev.get("f_mean_bytes") is not None and n:
+        look.append(f"about {round(ev['f_mean_bytes'])} bytes per connection")
+    if look:
+        facts.append("Looks like: " + ", ".join(look))
+    if ev.get("f_active_span_s"):
+        facts.append(f"Active over {_duration(ev['f_active_span_s'])}")
+    if ev.get("org"):
+        facts.append(f"Network owner: {ev['org']}")
+    return facts
+
+
+def reason_for_review(decision):
+    """Why the model asked for a person, in a sentence."""
+    if not decision:
+        return "The model asked for a person to look at this source."
+    if decision.get("action") == "block" and decision.get("auto") is False:
+        return (f"The model wanted to block this source, but its confidence ({_pct(decision.get('confidence') or 0)}) is "
+                "below the bar for blocking on its own, so the request was let through and held for a person.")
+    if decision.get("notify") == "analyst_review":
+        u = decision.get("unusualness")
+        return ("This behavior is unusual" + (f": more unusual than {u:g}% of the attackers the model was trained on" if u is not None else "") +
+                ". Unusual is not the same as malicious, so the model did not block; it let the request through and asked for a person.")
+    return "The model asked for a person to look at this source."
+
+
 class Dashboard:
-    def __init__(self, store, reports, scenarios=None, clock=time.time):
-        self.store, self.reports, self.scenarios, self.clock = store, reports, scenarios, clock
+    def __init__(self, store, reports, scenarios=None, clock=time.time, since=None):
+        """`since` (epoch seconds) hides every event logged before it, so a demo can start from a blank page. It does
+        not delete anything: the daily reports are unaffected and the event log keeps its history."""
+        self.store, self.reports, self.scenarios, self.clock, self.since = store, reports, scenarios, clock, since
 
     # ── helpers ─────────────────────────────────────────────────────────────
     def today(self):
         return _clock_day(self.clock())
 
     def _events(self, day):
-        return self.store.events(day, limit=EVENT_LIMIT)
+        events = self.store.events(day, limit=EVENT_LIMIT)
+        if self.since is None:
+            return events
+        return [e for e in events if _parse_ts(e["ts"]).timestamp() >= self.since]
 
     def _latest_report(self, days_back=14):
         today = datetime.fromtimestamp(self.clock(), timezone.utc).date()
@@ -132,7 +208,9 @@ class Dashboard:
             },
             "note": ("Counts come from the gateway's event log for this UTC day. The log records decisions and "
                      "refusals, not every request, so 'visitors scored' is the number of distinct sources the model "
-                     "decided on."),
+                     "decided on." + ("" if self.since is None else
+                                      f" Showing activity since {datetime.fromtimestamp(self.since, timezone.utc):%H:%M} UTC; "
+                                      "earlier events are hidden, not deleted.")),
         }
 
     # ── screen 2: attacker groups ───────────────────────────────────────────
@@ -188,8 +266,54 @@ class Dashboard:
         return {"events": [_event_view(e) for e in events]}
 
     def review_queue(self, day=None):
-        events = self._events(day or self.today())
-        return {"items": [_event_view(e) for e in self._open_reviews(events)]}
+        day = day or self.today()
+        events = self._events(day)
+        report = self._latest_report()
+        items = []
+        for e in self._open_reviews(events):
+            item = _event_view(e)
+            item["detail"] = self._review_detail(e, events, report)
+            items.append(item)
+        return {"items": items}
+
+    def _review_detail(self, event, events, report):
+        """What a person needs to decide: why it is here, what the model thinks and what that group is, how big the
+        group is, what the source did, and what else the gateway has seen from it today."""
+        decision = event.get("decision") or {}
+        ip = event["ip"]
+        mine = [e for e in events if e.get("ip") == ip]
+        by_type = {}
+        for e in mine:
+            by_type[e["type"]] = by_type.get(e["type"], 0) + 1
+        paths = []
+        for e in sorted(mine, key=lambda e: e["ts"]):
+            if e.get("path") and e["path"] != "-" and e["path"] not in paths:
+                paths.append(e["path"])
+        group_context = None
+        if report:
+            names, counts = report["group_names"], report["group_counts"]
+            gid = decision.get("group")
+            if gid not in names:
+                gid = next((g for g, m in names.items() if m.get("name") == decision.get("attacker_group")), None)
+            if gid in names:
+                total = sum(counts.values()) or 1
+                level = names[gid].get("threat_level")
+                group_context = {"day": report["event_date"], "ip_days": counts.get(gid, 0),
+                                 "share": round(counts.get(gid, 0) / total, 4), "level": level,
+                                 "usual_response": LEVEL_ACTION.get(level, "monitor")}
+        held = decision.get("action") == "block" and decision.get("auto") is False
+        return {
+            "why": reason_for_review(decision),
+            "summary": decision.get("group_summary"),
+            "model_action": decision.get("action"),
+            "gateway_did": "monitored (not blocked)" if held else (event.get("enforced_action") or decision.get("action")),
+            "group_context": group_context,
+            "facts": evidence_facts(event.get("evidence")),
+            "has_evidence": bool(event.get("evidence")),
+            "sessions": event.get("sessions"),
+            "activity": {"events_today": len(mine), "by_type": by_type, "paths": paths[:5],
+                         "first_seen": min((e["ts"] for e in mine), default=None)},
+        }
 
     def lookup(self, ip_text):
         ip = valid_ip(ip_text)

@@ -170,3 +170,31 @@ def test_the_rest_of_a_forgotten_connection_does_not_come_back_as_a_visitor():
     outbound(t, T + 0.01, SYN | ACK, dport=40555)
     inbound(t, T + 0.02, ACK, sport=40555)
     assert t.ip_days() == []
+
+
+def test_session_rows_are_plain_rows_newest_first_with_the_http_request_details():
+    t = new()
+    inbound(t, T, sport=40001, dport=9001)
+    t.attach_http(VISITOR, 40001, 9001, "/mcp", b'{"jsonrpc": "2.0", "method": "initialize"}\n\x00', now=T + 0.1, method="POST",
+                  user_agent="curl/8.4.0", content_type="application/json")
+    inbound(t, T + 5, sport=40002, dport=23)
+    out = t.session_rows(VISITOR, utc_day(T))
+    assert out["total"] == 2 and [r["dst_port"] for r in out["rows"]] == [23, 9001]      # newest first
+    scan, web = out["rows"]
+    assert scan["proto"] == "tcp" and scan["ttl"] == 53 and scan["flags"] == "SYN 1" and scan["requests"] == []
+    assert scan["ja4t"] and web["ja4t"] == scan["ja4t"]
+    request = web["requests"][0]
+    assert (request["method"], request["path"], request["ua"], request["type"]) == ("POST", "/mcp", "curl/8.4.0", "application/json")
+    assert request["bytes"] == 44 and request["body"].startswith('{"jsonrpc": "2.0", "method": "initialize"}')
+    assert "\\x0a" in request["body"] and "\\x00" in request["body"]                  # control characters are written out
+    assert t.session_rows(VISITOR, utc_day(T), limit=1)["rows"][0]["dst_port"] == 23 and t.session_rows(VISITOR, utc_day(T), limit=1)["total"] == 2
+    assert t.session_rows("203.0.113.99", utc_day(T)) == {"total": 0, "rows": []}
+
+
+def test_only_method_path_user_agent_type_size_and_a_short_body_preview_are_kept_never_other_headers():
+    t = new()
+    inbound(t, T, sport=40003, dport=9001)
+    t.attach_http(VISITOR, 40003, 9001, "/mcp", b"x" * 5000, now=T + 0.1, method="POST", user_agent="u" * 500, content_type="text/plain")
+    request = t.session_rows(VISITOR, utc_day(T))["rows"][0]["requests"][0]
+    assert set(request) == {"method", "path", "ua", "type", "bytes", "body"}
+    assert len(request["body"]) == 200 and len(request["ua"]) == 160 and request["bytes"] == 5000

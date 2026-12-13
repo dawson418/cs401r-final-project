@@ -61,6 +61,18 @@
   #tip b { font-size: 13px; }
   details { margin-top: 8px; color: var(--ink2); font-size: 12px; }
   .brief { border-left: 3px solid var(--s2); padding: 2px 12px; margin: 10px 0; }
+  .review { border: 1px solid var(--axis); border-radius: 8px; padding: 10px 14px; margin: 10px 0; }
+  .rhead { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: baseline; justify-content: space-between; }
+  .rwhy { margin: 8px 0; }
+  .rgrid { display: grid; grid-template-columns: 9.5em 1fr; gap: 4px 12px; margin: 0; font-size: 13px; }
+  .rgrid dt { color: var(--ink2); }
+  .rgrid dd { margin: 0; }
+  .rgrid ul { margin: 0; padding-left: 1.1em; }
+  .sess { overflow-x: auto; margin-top: 12px; }
+  .sess table { font-size: 12px; }
+  .sess td, .sess th { white-space: nowrap; text-align: left; padding: 2px 10px 2px 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .sess td.req { white-space: normal; min-width: 18em; }
+  .sess .body { color: var(--ink2); word-break: break-all; }
   .empty { color: var(--ink2); padding: 10px 0; }
   .alert { display: flex; gap: 8px; align-items: baseline; }
   .refetch { opacity: .55; transition: opacity .15s; }
@@ -101,7 +113,7 @@
 
   <section id="live" hidden>
     <div class="grid2">
-      <div class="card"><h2>Review queue</h2><p class="cap">Decisions the model wants a person to look at. Approve keeps its decision; Undo clears the cached decision so the next request is scored again.</p>
+      <div class="card"><h2>Review queue</h2><p class="cap">Decisions the model wants a person to look at, with why it is here, what the group is, and what the source did. Approve keeps the model's decision; Undo clears the cached decision so the next request is scored again.</p>
         <div class="row" id="token-row" hidden><label for="tok">Dashboard token</label><input type="password" id="tok" autocomplete="off"></div>
         <div id="queue"></div></div>
       <div class="card"><h2>Look up an address</h2><p class="cap">The cached decision and recent gateway events for one source.</p>
@@ -323,17 +335,46 @@ async function loadLive() {
     { label: "Group", cell: (e) => (e.decision && e.decision.attacker_group) || "" },
     { label: "Model said", cell: (e) => (e.decision ? `${e.decision.action} (level ${e.decision.threat_level}, ${fmtPct(e.decision.confidence, 0)})` : "") },
     { label: "Path", cell: (e) => e.path || "", mono: 1 }], feed.data.events, "No events yet today."));
-  $("queue").replaceChildren(table([
-    { label: "Source", cell: (e) => e.ip, mono: 1 }, { label: "Time", cell: (e) => clock(e.ts), mono: 1 },
-    { label: "Model said", cell: (e) => (e.decision ? `${e.decision.attacker_group}: ${e.decision.action}, unusualness ${Math.round(e.decision.unusualness)}` : "") },
-    { label: "", cell: (e) => h("span", { class: "row", style: "margin:0" },
-      h("button", { class: "act", text: "Approve", "aria-label": "Approve decision for " + e.ip }, []), h("button", { class: "act", text: "Undo", "aria-label": "Undo decision for " + e.ip }, [])) }],
-    queue.data.items, "Nothing is waiting."));
-  // wire buttons (rows and items line up one to one)
-  [...$("queue").querySelectorAll("tbody tr")].forEach((tr, i) => {
-    const item = queue.data.items[i], [ok, undo] = tr.querySelectorAll("button");
-    ok.addEventListener("click", () => review(item, "approve")); undo.addEventListener("click", () => review(item, "undo"));
-  });
+  $("queue").replaceChildren(...(queue.data.items.length ? queue.data.items.map(reviewCard) : [h("div", { class: "empty", text: "Nothing is waiting." })]));
+}
+
+function reviewCard(item) {
+  const d = item.detail || {}, dec = item.decision || {}, gc = d.group_context, act = d.activity || {};
+  const row = (label, ...kids) => [h("dt", { text: label }), h("dd", {}, ...kids)];
+  const seen = Object.entries(act.by_type || {}).map(([k, n]) => `${n} ${k.replace(/_/g, " ")}`).join(", ");
+  const ok = h("button", { class: "act", text: "Approve", "aria-label": "Approve decision for " + item.ip });
+  const undo = h("button", { class: "act", text: "Undo", "aria-label": "Undo decision for " + item.ip });
+  ok.addEventListener("click", () => review(item, "approve")); undo.addEventListener("click", () => review(item, "undo"));
+  return h("div", { class: "review" },
+    h("div", { class: "rhead" },
+      h("span", {}, h("b", { class: "mono", text: item.ip }), " ", h("span", { class: "sub", text: clock(item.ts) + " UTC · " + (item.method === "SCAN" ? "found by the scan watcher, no request sent" : `${item.method || ""} ${item.path || ""}`.trim()) })),
+      h("span", { class: "row", style: "margin:0" }, ok, undo)),
+    h("p", { class: "rwhy", text: d.why || "The model asked for a person to look at this source." }),
+    h("dl", { class: "rgrid" },
+      row("Group", dec.attacker_group ? `${dec.attacker_group}` : "unknown",
+        dec.threat_level != null ? ` · threat ${dec.threat_level} of 5` : "", dec.attacker_type ? ` · ${String(dec.attacker_type).replace(/_/g, " ")}` : ""),
+      d.summary ? row("Description", d.summary) : [],
+      row("Decision", `${d.model_action || dec.action || "?"} · confidence ${fmtPct(dec.confidence, 0)} · unusualness ${dec.unusualness != null ? Math.round(dec.unusualness * 10) / 10 : "?"}`,
+        dec.decided_by && dec.decided_by !== "group_model" ? ` · ${String(dec.decided_by).replace(/_/g, " ")}` : ""),
+      row("Response", d.gateway_did || "?"),
+      gc ? row("Group size", `${fmtInt(gc.ip_days)} IP-days on ${gc.day} (${fmtPct(gc.share, 1)} of traffic); usual response ${gc.usual_response}`) : [],
+      row("Actions", d.facts && d.facts.length ? h("ul", {}, d.facts.map((f) => h("li", { text: f }))) : h("span", { class: "sub", text: "Not recorded for this item (it was queued before behavior details were logged)." })),
+      row("Events today", `${act.events_today || 0} gateway event${act.events_today === 1 ? "" : "s"}${seen ? " (" + seen + ")" : ""}`, act.paths && act.paths.length ? ` · paths ${act.paths.join(", ")}` : "")),
+    sessionTable(d.sessions));
+}
+
+function sessionTable(sessions) {
+  if (!sessions || !sessions.rows || !sessions.rows.length) return h("p", { class: "sub", text: "Sessions: not recorded for this item." });
+  const cell = (v, cls) => h("td", { class: cls || "" }, v == null || v === "" ? "–" : String(v));
+  const requests = (r) => h("td", { class: "req" }, r.requests.length ? r.requests.map((q) => h("div", {},
+    h("b", { text: `${q.method || ""} ${q.path || ""}`.trim() }), q.ua ? h("span", { class: "sub", text: "  " + q.ua }) : null,
+    q.bytes ? h("span", { class: "sub", text: `  ${q.type ? q.type + " " : ""}${q.bytes} B` }) : null,
+    q.body ? h("div", { class: "body", text: q.body }) : null)) : "–");
+  return h("div", { class: "sess" },
+    h("p", { class: "sub", text: `Sessions, newest first (${sessions.rows.length} of ${fmtInt(sessions.total)})` }),
+    h("table", {}, h("thead", {}, h("tr", {}, ["Time", "Proto", "Src port", "Dst port", "TTL", "TCP fingerprint", "Pkts", "Bytes", "Flags", "Request"].map((c) => h("th", { text: c })))),
+      h("tbody", {}, sessions.rows.map((r) => h("tr", {}, cell(r.ts), cell(r.proto), cell(r.src_port), cell(r.dst_port), cell(r.ttl), cell(r.ja4t),
+        cell(r.packets), cell(r.bytes), cell(r.flags), requests(r))))));
 }
 
 async function review(item, verdict) {

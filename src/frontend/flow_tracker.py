@@ -34,6 +34,15 @@ IDLE_TIMEOUT_S = {TCP: 60.0, UDP: 30.0, ICMP: 5.0}
 MAX_FLOWS_PER_IP_DAY = 20000
 MAX_IP_DAYS = 50000
 BODY_KEEP_CHARS = 4000
+PREVIEW_CHARS = 200            # request-body preview kept for a person reading a review item
+MAX_REQUESTS_PER_FLOW = 20
+PROTO_NAMES = {TCP: "tcp", UDP: "udp", ICMP: "icmp"}
+
+
+def printable_preview(text, limit=None):
+    """The first characters of a request body with control and non-printing characters written out as \\xNN."""
+    limit = PREVIEW_CHARS if limit is None else limit
+    return "".join(c if c.isprintable() else f"\\x{ord(c):02x}" for c in text[:limit])
 
 
 def utc_day(ts):
@@ -62,6 +71,7 @@ class Flow:
     http: bool = False
     http_paths: list = field(default_factory=list)
     http_bodies: list = field(default_factory=list)
+    http_requests: list = field(default_factory=list)   # method, path, user agent, type, size, body preview
 
     def to_record(self):
         protocols = {TCP: ("tcp",), UDP: ("udp",), ICMP: ("icmp",)}[self.proto]
@@ -169,7 +179,8 @@ class FlowTracker:
             flow.ack += 1
 
     # ── HTTP requests ───────────────────────────────────────────────────────
-    def attach_http(self, visitor_ip, visitor_port, local_port, path, body=b"", now=None):
+    def attach_http(self, visitor_ip, visitor_port, local_port, path, body=b"", now=None, method=None, user_agent=None,
+                    content_type=None):
         """Record an HTTP request on the connection it arrived on. Returns True if that connection was captured.
 
         A request with no captured connection (the capture is not running, or it missed the SYN) still counts
@@ -191,6 +202,11 @@ class FlowTracker:
             flow.http_paths.append(path)
             if text and row_builder.keeps_body(text):
                 flow.http_bodies.append(text[:BODY_KEEP_CHARS])
+            if len(flow.http_requests) < MAX_REQUESTS_PER_FLOW:
+                # Only these fields are kept: never the Authorization header, cookies or any other header.
+                flow.http_requests.append({"method": method, "path": path, "ua": (user_agent or "")[:160] or None,
+                                           "type": (content_type or "")[:60] or None, "bytes": len(body or b""),
+                                           "body": printable_preview(text) if text else None})
             return matched
 
     # ── reading ─────────────────────────────────────────────────────────────
@@ -207,6 +223,22 @@ class FlowTracker:
     def records_for(self, ip, day):
         with self._lock:
             return [f.to_record() for f in self._by_day.get((ip, day), ())]
+
+    def session_rows(self, ip, day, limit=25):
+        """The newest sessions for one source and day as plain rows (what a researcher reads in a session export):
+        time, protocol, ports, TTL, TCP fingerprint, packet and byte counts, flags, and any HTTP requests."""
+        with self._lock:
+            flows = list(self._by_day.get((ip, day), ()))
+        flows.sort(key=lambda f: f.first_seen, reverse=True)
+        rows = []
+        for f in flows[:limit]:
+            flags = " ".join(f"{name} {n}" for name, n in (("SYN", f.syn), ("SYN-ACK", f.synack), ("ACK", f.ack), ("RST", f.rst),
+                                                          ("FIN", f.fin), ("PSH", f.psh)) if n)
+            rows.append({"ts": datetime.fromtimestamp(f.first_seen, tz=timezone.utc).strftime("%H:%M:%S"),
+                         "proto": PROTO_NAMES.get(f.proto, str(f.proto)), "src_port": f.visitor_port, "dst_port": f.local_port,
+                         "ttl": f.ttl, "ja4t": f.fingerprint, "packets": f.packets, "bytes": f.bytes, "data_bytes": f.data_bytes,
+                         "flags": flags or None, "requests": [dict(r) for r in f.http_requests]})
+        return {"total": len(flows), "rows": rows}
 
     def row_for(self, ip, day, org=None):
         records = self.records_for(ip, day)
