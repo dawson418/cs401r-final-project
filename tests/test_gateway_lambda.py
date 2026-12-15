@@ -77,6 +77,14 @@ def test_dynamo_store_rate_hits_and_events():
     assert [e["request_id"] for e in store.events("2027-01-15", limit=2)] == ["c", "b"]
 
 
+def test_dynamo_store_keeps_every_event_of_one_request():
+    store = stores.DynamoStore("t", client=StubDynamo(), clock=lambda: 1_800_000_000.0)
+    base = {"event_date": "2027-01-15", "ts": "2027-01-15T00:00:00.000Z", "request_id": "r1"}
+    for kind in ("decision", "review_queued", "blocked"):
+        store.log_event({**base, "type": kind})
+    assert sorted(e["type"] for e in store.events("2027-01-15")) == ["blocked", "decision", "review_queued"]
+
+
 def make_lambda_gateway(monkeypatch, scorer=None):
     store = stores.MemoryStore()
     gateway = enforcement.Gateway(store, scorer or scoring.FakeScorer(), enforcement.Settings(token="tok"))
