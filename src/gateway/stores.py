@@ -167,7 +167,9 @@ class DynamoStore:
     def log_event(self, event):
         now = self.clock()
         self.client.put_item(TableName=self.table, Item={
-            "pk": {"S": f"events#{event['event_date']}"}, "sk": {"S": f"{event['ts']}#{event['request_id']}"},
+            # One request logs several events with the same time and id (decision, then review_queued or blocked), so the
+            # type is part of the key; without it each one overwrites the last.
+            "pk": {"S": f"events#{event['event_date']}"}, "sk": {"S": f"{event['ts']}#{event['request_id']}#{event['type']}"},
             "event": {"S": json.dumps(event)}, "ttl": {"N": str(int(now + EVENT_TTL_S))}})
 
     def events(self, day, limit=200):
