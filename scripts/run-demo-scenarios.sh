@@ -9,7 +9,7 @@
 #   ${OUT:-$HOME/swarmwatch-demo/scenario-results.json}
 # which the dashboard reads: make dashboard-local ARGS="--source live --bucket <bucket> --scenario-results <that file>"
 # The demo token is read on the sender from Secrets Manager into an environment variable; it is never printed or saved.
-# Exit status is 1 when a scenario fails (scenario 6 is a known failure, see docs/07_frontend.md).
+# Exit status is 1 when a scenario fails.
 
 set -uo pipefail
 
